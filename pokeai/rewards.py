@@ -46,6 +46,7 @@ MAP_WAYPOINTS: Dict[Tuple[int, int], Tuple[int, int]] = {
     MAP_BEDROOM_2F: (10, 2),  # Escada para o 1º andar
     MAP_HOUSE_1F: (4, 8),     # Tapete da porta para Pallet
     MAP_PALLET: (12, 0),      # Saída norte para Rota 1
+    MAP_OAK_LAB: (6, 12),     # Porta de saída do Laboratório para Pallet
     MAP_ROUTE_1: (12, 0),     # Saída norte para Viridian
     MAP_VIRIDIAN: (19, 0),    # Saída norte para Rota 2
     MAP_ROUTE_2: (6, 0),      # Entrada da Floresta de Viridian

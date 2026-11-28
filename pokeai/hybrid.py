@@ -31,8 +31,6 @@ class CampaignRewardMachine:
         if cur == MAP_PALLET:
             if not has_mon:
                 return "IR_LAB_CARVALHO / NORTE", (12, 0)
-            if not has_dex:
-                return "LAB_CARVALHO (16,13)", (16, 13)
             return "ROTA_1_NORTE (12,0)", (12, 0)
         if cur == MAP_OAK_LAB:
             if not has_mon:
@@ -41,6 +39,10 @@ class CampaignRewardMachine:
                     b0 = balls[0]
                     return f"PEGAR_1_POKEMON ({b0['x']},{b0['y']})", (b0["x"], b0["y"] + 1)
                 return "PEGAR_1_POKEMON", (8, 4)
+            warps = [e for e in obs.get("entities", []) if e.get("kind") == 3]
+            if warps:
+                ex = max(warps, key=lambda w: w.get("y", 0))
+                return f"SAIR_DO_LAB ({ex['x']},{ex['y']})", (ex["x"], ex["y"])
             return "SAIR_DO_LAB (6,12)", (6, 12)
         if cur == MAP_ROUTE_1:
             return "CHEGAR_VIRIDIAN (12,0)", (12, 0)
@@ -172,10 +174,13 @@ def symbolic_macro_action(obs: dict, nav: TopologicalNavigator, visited_tiles: S
     if cur == MAP_OAK_LAB and not has_mon and obs.get("player_free"):
         px, py = int(obs.get("x", 0)), int(obs.get("y", 0))
         for e in obs.get("entities", []):
-            if e.get("kind") == 2 and abs(e.get("x", 0) - px) + abs(e.get("y", 0) - py) == 1:
-                if obs.get("facing") == 2:  # olhando para cima (mesa das Pokébolas)
+            ex, ey = int(e.get("x", 0)), int(e.get("y", 0))
+            if e.get("kind") == 2 and abs(ex - px) + abs(ey - py) == 1:
+                # Gen 3 facing: 1=↓, 2=↑, 3=←, 4=→
+                want_face, turn_act = (2, 4) if ey < py else ((1, 5) if ey > py else ((3, 6) if ex < px else (4, 7)))
+                if obs.get("facing") == want_face:
                     return 1  # A para pegar o primeiro Pokémon!
-                return 4  # ↑ para olhar para a Pokébola
+                return turn_act
     if obs.get("in_battle"):
         # Se estiver no menu de escolha de golpe, escolhe o golpe com maior dano esperado
         moves = obs.get("active_moves", [])
