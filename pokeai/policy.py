@@ -287,6 +287,10 @@ class FireRedPolicy(nn.Module):
         self.trace_proj = nn.Linear(64, cnn_dim)
         nn.init.zeros_(self.trace_proj.weight)
         nn.init.zeros_(self.trace_proj.bias)
+        # Computação condicional: a própria IA escolhe o limiar de disparo (budget) por camada em cada passo
+        self.budget_head = nn.Linear(cnn_dim + state_dim, len(self.mlps))
+        nn.init.zeros_(self.budget_head.weight)
+        nn.init.zeros_(self.budget_head.bias)
         self.actor = nn.Linear(cum_in, num_actions)
         self.critic = nn.Linear(cum_in, 1)
 
@@ -309,6 +313,16 @@ class FireRedPolicy(nn.Module):
             ntp.weight[:co, :].copy_(self.trace_proj.weight[:co, :])
             ntp.bias[:co].copy_(self.trace_proj.bias[:co])
             self.trace_proj = ntp
+        b_in, b_out = self.cnn_dim + self.state_dim, len(self.mlps)
+        if self.budget_head.in_features != b_in or self.budget_head.out_features != b_out:
+            nb = nn.Linear(b_in, b_out, device=dev)
+            nn.init.zeros_(nb.weight)
+            nn.init.zeros_(nb.bias)
+            ci = min(b_in, self.budget_head.in_features)
+            co = min(b_out, self.budget_head.out_features)
+            nb.weight[:co, :ci].copy_(self.budget_head.weight[:co, :ci])
+            nb.bias[:co].copy_(self.budget_head.bias[:co])
+            self.budget_head = nb
 
     def set_sensor_toggles(self, toggles: Dict[str, bool]) -> None:
         for k, v in toggles.items():
@@ -492,6 +506,8 @@ class FireRedPolicy(nn.Module):
                 tr_fb = torch.tanh(self.trace_proj(trace_vec)) if tk > 0 else 0.0
                 c = torch.relu(c_base + 0.5 * fb + 0.25 * tr_fb)
             feats = [c, state]
+            # Limiar de disparo variável escolhido pela própria IA por camada [-2..+2]
+            budgets = torch.tanh(self.budget_head(torch.cat([c, state], dim=-1))) * 2.0
             if cyc == cycles - 1:
                 mlp_acts = []
             for idx, lin in enumerate(self.mlps):
@@ -502,8 +518,8 @@ class FireRedPolicy(nn.Module):
                 else:
                     in_vec = torch.cat(feats, dim=-1)
                 raw_h = lin(in_vec)
-                # Cada neurônio decide se dispara (gate sigmóide próprio * ReLU) e vota direto no Actor/Critic
-                h = torch.relu(raw_h) * torch.sigmoid(raw_h)
+                # Cada neurônio decide se dispara com o limiar dinâmico escolhido pela IA para esta camada
+                h = torch.relu(raw_h) * torch.sigmoid(raw_h - budgets[:, idx : idx + 1])
                 feats.append(h)
                 last_h = h
                 if tk > 0:
