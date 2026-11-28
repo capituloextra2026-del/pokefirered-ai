@@ -172,6 +172,7 @@ DEFAULT_WEIGHTS: Dict[str, float] = {
     "save_game": 8.0,
     "save_cooldown_s": 120.0,
     "cutscene_event": 12.0,
+    "coord_event": 8.0,
     "trainer_battle_start": 15.0,
     # Pokémon, XP & Captura
     "mon_seen": 3.0,
@@ -239,6 +240,7 @@ class RewardTracker:
     caught_species: Set[int] = field(default_factory=set)
     triggered_milestones: Set[str] = field(default_factory=set)
     seen_cutscenes: Set[Tuple[int, int]] = field(default_factory=set)
+    seen_coord_events: Set[Tuple[int, int, int, int]] = field(default_factory=set)
     seen_trainer_battles: Set[Tuple[int, int, int, int]] = field(default_factory=set)
     last_in_battle: int = 0
     cur_map_id: Tuple[int, int] = (-1, -1)
@@ -268,6 +270,7 @@ class RewardTracker:
         self.caught_species.clear()
         self.triggered_milestones.clear()
         self.seen_cutscenes.clear()
+        self.seen_coord_events.clear()
         self.seen_trainer_battles.clear()
         self.last_in_battle = obs["in_battle"]
         self.cur_map_id = (obs["map_group"], obs["map_num"])
@@ -349,6 +352,14 @@ class RewardTracker:
             if cur_map not in self.seen_cutscenes:
                 self.seen_cutscenes.add(cur_map)
                 parts["story"] += w["cutscene_event"] * area_mult
+
+        # Gatilho/colisor de evento acionado (coordEvent kind=4 em X, Y)
+        for ent in obs.get("entities", []):
+            if ent.get("kind") == 4 and ent.get("x") == obs["x"] and ent.get("y") == obs["y"]:
+                if pos not in self.seen_coord_events:
+                    self.seen_coord_events.add(pos)
+                    parts["story"] += w.get("coord_event", 8.0) * area_mult
+                break
 
         # Penalidade ao andar em direção a uma parede (ações 4=↑, 5=↓, 6=←, 7=→ contra adj_tiles[d]==1)
         if 4 <= action <= 7 and obs["player_free"] and not obs["in_battle"] and not obs["dialog_active"] and pos == self.last_pos:
