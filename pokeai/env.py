@@ -246,6 +246,7 @@ class FireRedEnv:
         self.tracker = RewardTracker(stage=stage)
         self.stack: deque = deque(maxlen=frame_stack)
         self.step_count = 0
+        self.bonus_steps = 0.0
         self.ep_return = 0.0
         self.last_obs: Optional[dict] = None
         self.last_action = 0
@@ -321,6 +322,7 @@ class FireRedEnv:
         obs = self.load_checkpoint(self.checkpoint_path)
         self.tracker.reset(obs)
         self.step_count = 0
+        self.bonus_steps = 0.0
         self.ep_return = 0.0
         self.last_action = 0
         self.action_hist.clear()
@@ -349,7 +351,15 @@ class FireRedEnv:
         reward, parts, goal = self.tracker.compute(obs, action=act_i)
         self.steps_since_reward = 0 if reward > 0.05 else (self.steps_since_reward + 1)
         self.ep_return += reward
-        done = goal or (self.step_count >= self.max_steps)
+        tb_rate = float(self.tracker.weights.get("time_bonus_per_pt", 0.5))
+        if reward > 0.0 and tb_rate > 0.0:
+            self.bonus_steps += reward * tb_rate * 2.5
+        cap_s = float(self.tracker.weights.get("time_cap_s", 600.0))
+        eff_max = int(self.max_steps + self.bonus_steps)
+        if cap_s > 0.0:
+            eff_max = min(eff_max, max(self.max_steps, int(cap_s * 2.5)))
+        self.effective_max_steps = eff_max
+        done = goal or (self.step_count >= eff_max)
         g = obs["screen_gray"].astype(np.float32) / 255.0
         self.stack.append(g)
         vmap = make_visited_map_channel(obs, self.tracker.visited_tiles, self.stage)

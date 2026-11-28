@@ -122,6 +122,7 @@
       </div>
       <div class="row" style="margin-top:10px"><span>Recompensa do passo</span><strong id="st-rew">0.00</strong></div>
       <div class="row"><span>Retorno do episódio</span><strong id="st-ep" style="color:var(--ok)">0.00</strong></div>
+      <div class="row"><span>Tempo Ep / Bônus</span><strong id="st-eptimer" style="color:var(--warn)">0s / 160s</strong></div>
       <div class="row"><span>Valor estimado V(s)</span><strong id="st-val" style="color:var(--cyan)">0.00</strong></div>
     </div>
 
@@ -357,7 +358,8 @@ const WEIGHT_GROUPS = [
   { title: "Exploração & Mapas", color: "var(--cyan)", fields: [
     ["tile_new","Tile novo",0.25],["tile_global","Fronteira tile",0.35],["tile_revisit","Tile repetido",-0.015],
     ["map_new","Novo mapa",2.5],["map_global","Descoberta área",6.0],["waypoint","Waypoint saída",0.35],["area_scale","Escala p/ área",1.0],
-    ["map_stay_limit_s","Timer mapa(s)",45.0],["map_overstay_per_neuron","Penal/neur.mapa",-0.00005]
+    ["map_stay_limit_s","Timer mapa(s)",45.0],["map_overstay_per_neuron","Penal/neur.mapa",-0.00005],
+    ["time_bonus_per_pt","Seg/Ponto (+t)",0.5],["time_cap_s","Timeout máx(s)",600.0]
   ]},
   { title: "Interações & História", color: "var(--purple)", fields: [
     ["dialog_new","Novo NPC/obj",0.5],["dialog_global","Bônus global NPC",1.0],["dialog_repeat","Item/NPC repet.",-0.15],
@@ -690,6 +692,9 @@ function render(d) {
   document.getElementById("act-pill").textContent = d.action_name || "NADA";
   document.getElementById("st-rew").textContent = (d.step_reward || 0).toFixed(3);
   document.getElementById("st-ep").textContent = (d.ep_return || 0).toFixed(2);
+  const g0 = d.game || {};
+  const epT = document.getElementById("st-eptimer");
+  if (epT) epT.textContent = `${(g0.ep_s ?? 0).toFixed(0)}s / ${(g0.ep_max_s ?? 160).toFixed(0)}s (+${(g0.ep_bonus_s ?? 0).toFixed(0)}s)`;
   document.getElementById("st-val").textContent = ((d.activations && d.activations.value) || 0).toFixed(3);
   if (d.frame_b64) document.getElementById("screen").src = "data:image/png;base64," + d.frame_b64;
   renderExtraScreens(d);

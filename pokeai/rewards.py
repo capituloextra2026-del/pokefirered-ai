@@ -160,6 +160,8 @@ DEFAULT_WEIGHTS: Dict[str, float] = {
     "area_scale": 1.0,
     "map_stay_limit_s": 45.0,
     "map_overstay_per_neuron": -0.00005,
+    "time_bonus_per_pt": 0.5,
+    "time_cap_s": 600.0,
     # Interações & História
     "dialog_new": 0.50,
     "dialog_global": 1.0,
