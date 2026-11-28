@@ -90,6 +90,7 @@ class PPOTrainer:
         self.use_symlog = True
         self.sil_coef = 0.10
         self.ppg_kl_coef = 0.50
+        self.router_l1_coef = 0.005
         self.sil_buf = SILBuffer(capacity=2048)
 
     def update(self, batch: Dict[str, np.ndarray]) -> Dict[str, float]:
@@ -131,6 +132,9 @@ class PPOTrainer:
                 pg_loss = torch.max(pg1, pg2).mean()
                 vf_loss = 0.5 * ((values - target_v[idx]) ** 2).mean()
                 loss = pg_loss + self.vf_coef * vf_loss - self.ent_coef * entropy
+                if hasattr(self.policy, "last_router_stats"):
+                    rw, rent, rlb = self.policy.last_router_stats
+                    loss = loss + self.router_l1_coef * rw + 0.01 * rlb - 0.005 * rent
 
                 self.optimizer.zero_grad()
                 loss.backward()

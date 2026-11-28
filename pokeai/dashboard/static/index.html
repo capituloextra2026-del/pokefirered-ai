@@ -168,7 +168,8 @@
         <span><span style="color:#ef4444">●</span> Ação Escolhida</span>
         <span><span style="color:#38bdf8">—</span> Fluxo</span>
         <span><span style="color:#d946ef">⌒</span> Atalho DenseNet</span>
-        <span><span style="color:#facc15">⌣</span> Retorno L→1 (Pensamento)</span>
+        <span><span style="color:#facc15">⌣</span> Retorno L→1</span>
+        <span style="color:var(--cyan)">Slimmable: <strong id="nn-router">—</strong></span>
         <span style="margin-left:auto;color:var(--ok)">Neurônios percorridos: <strong id="nn-fired">0 / 0</strong></span>
       </div>
       <div style="font-family:Consolas,monospace;font-size:11px;color:var(--cyan);margin-bottom:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
@@ -1019,6 +1020,10 @@ function render(d) {
     document.getElementById("nn-fired").textContent = ntxt;
     const tn = document.getElementById("st-neurons");
     if (tn) tn.textContent = ntxt;
+  }
+  const nr = document.getElementById("nn-router");
+  if (nr && d.activations && d.activations.router_width_pct !== undefined) {
+    nr.textContent = `${d.activations.router_width_pct}% (H:${d.activations.router_entropy})`;
   }
   const mt = document.getElementById("nn-mem-text");
   if (mt && d.activations) mt.textContent = d.activations.mem_text ? `"${d.activations.mem_text}"` : "(desligada)";
