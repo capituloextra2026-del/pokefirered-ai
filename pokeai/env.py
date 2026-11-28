@@ -17,12 +17,17 @@ def make_visited_map_channel(obs: dict, visited_tiles: set, stage: int) -> np.nd
     # Escala fixa de 2x2 pixels por tile (cobre mapas de até 60x40 tiles inteiros!)
     for (g, n, tx, ty) in visited_tiles:
         if g == mg and n == mn and 0 <= tx < 60 and 0 <= ty < 40:
-            ch[ty * 2 : ty * 2 + 2, tx * 2 : tx * 2 + 2] = 0.55
+            ch[ty * 2 : ty * 2 + 2, tx * 2 : tx * 2 + 2] = 0.35
+    # Pessoas/NPCs (0.70) e Itens no chão (0.90) destacados diretamente na visão da CNN
+    for ent in obs.get("entities", []):
+        ex, ey, ek = ent["x"], ent["y"], ent["kind"]
+        if 0 <= ex < 60 and 0 <= ey < 40:
+            ch[ey * 2 : ey * 2 + 2, ex * 2 : ex * 2 + 2] = 0.90 if ek == 2 else 0.70
     wp = MAP_WAYPOINTS.get((mg, mn))
     if stage == 2 and (mg, mn) == MAP_PALLET:
         wp = (16, 13)
     if wp is not None and 0 <= wp[0] < 60 and 0 <= wp[1] < 40:
-        ch[wp[1] * 2 : wp[1] * 2 + 2, wp[0] * 2 : wp[0] * 2 + 2] = 0.85
+        ch[wp[1] * 2 : wp[1] * 2 + 2, wp[0] * 2 : wp[0] * 2 + 2] = 0.80
     px, py = obs["x"], obs["y"]
     if 0 <= px < 60 and 0 <= py < 40:
         ch[py * 2 : py * 2 + 2, px * 2 : px * 2 + 2] = 1.0
@@ -36,10 +41,12 @@ CMD_QUIT = 9
 # Layout exatamente igual ao #pragma pack(push, 1) de agent_pc.c
 MON_FMT = "<HBHHI"  # 11 bytes
 MON_SIZE = struct.calcsize(MON_FMT)
-HEADER_FMT = "<IBBhhBBBBBBIB"  # frame..party_count (20 bytes)
-TAIL_FMT = "<HBHHQ"            # enemy_species..flags_bitmap (15 bytes)
+ENT_FMT = "<hhB"    # 5 bytes (x, y, kind)
+ENT_SIZE = struct.calcsize(ENT_FMT)
+HEADER_FMT = "<IBBhhBBBBBBIB"  # frame..party_count (21 bytes)
+TAIL_FMT = "<HBHHQB"           # enemy_species..flags_bitmap + entity_count (16 bytes)
 SCREEN_BYTES = 120 * 80
-OBS_STRUCT_SIZE = struct.calcsize(HEADER_FMT) + 6 * MON_SIZE + struct.calcsize(TAIL_FMT) + SCREEN_BYTES
+OBS_STRUCT_SIZE = struct.calcsize(HEADER_FMT) + 6 * MON_SIZE + struct.calcsize(TAIL_FMT) + 16 * ENT_SIZE + SCREEN_BYTES
 RGB_BYTES = 240 * 160 * 3
 
 
@@ -69,8 +76,14 @@ def parse_obs(raw: bytes) -> dict:
         if sp > 0:
             party.append({"species": sp, "level": lv, "hp": hp, "max_hp": mhp, "exp": exp})
     ts = struct.calcsize(TAIL_FMT)
-    enemy_species, enemy_level, enemy_hp, enemy_max_hp, flags_bitmap = struct.unpack_from(TAIL_FMT, raw, off)
+    enemy_species, enemy_level, enemy_hp, enemy_max_hp, flags_bitmap, entity_count = struct.unpack_from(TAIL_FMT, raw, off)
     off += ts
+    entities = []
+    for i in range(16):
+        ex, ey, ek = struct.unpack_from(ENT_FMT, raw, off)
+        off += ENT_SIZE
+        if i < entity_count and ek > 0:
+            entities.append({"x": ex, "y": ey, "kind": ek})
     screen_gray = np.frombuffer(raw, dtype=np.uint8, count=SCREEN_BYTES, offset=off).reshape(80, 120).copy()
     return {
         "frame": frame,
@@ -92,6 +105,7 @@ def parse_obs(raw: bytes) -> dict:
         "enemy_hp": enemy_hp,
         "enemy_max_hp": enemy_max_hp,
         "flags_bitmap": flags_bitmap,
+        "entities": entities,
         "screen_gray": screen_gray,
     }
 

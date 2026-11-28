@@ -81,6 +81,7 @@ def run_showcase_loop(
                 reward_parts=info["reward_parts"],
                 activations=acts,
                 explored_points=list(explored),
+                entities=obs.get("entities", []),
                 game={
                     "map_name": map_label(obs["map_group"], obs["map_num"]),
                     "x": obs["x"],
