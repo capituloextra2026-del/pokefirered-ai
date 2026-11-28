@@ -401,13 +401,13 @@ function toggleSensor(k, val) {
 
 const WEIGHT_GROUPS = [
   { title: "Exploração & Mapas", color: "var(--cyan)", fields: [
-    ["tile_new","Tile novo",0.25],["tile_global","Fronteira tile",0.35],["tile_revisit","Tile repetido",-0.015],
-    ["map_new","Novo mapa",2.5],["map_global","Descoberta área",6.0],["waypoint","Waypoint saída",0.35],["area_scale","Escala p/ área",1.0],
+    ["tile_new","Tile novo",0.20],["tile_global","Fronteira tile",0.35],["tile_revisit","Tile repetido",-0.005],
+    ["map_new","Novo mapa",5.0],["map_global","Descoberta área",6.0],["waypoint","Waypoint saída",0.35],["area_scale","Escala p/ área",1.0],
     ["map_stay_limit_s","Timer mapa(s)",45.0],["map_overstay_per_neuron","Penal/neur.mapa",-0.00005],
     ["time_bonus_per_pt","Seg/Ponto (+t)",0.5],["time_cap_s","Timeout máx(s)",600.0]
   ]},
   { title: "Interações & História", color: "var(--purple)", fields: [
-    ["dialog_new","Novo NPC/obj",0.5],["dialog_global","Bônus global NPC",1.0],["dialog_repeat","Item/NPC repet.",-0.15],
+    ["dialog_new","Novo NPC/obj",0.5],["dialog_global","Bônus global NPC",1.0],["dialog_repeat","Item/NPC repet.",-0.10],
     ["story_pokedex","Pokédex",20.0],["story_first_pokemon","1º Pokémon",25.0],["story_boots","Tênis Corrida",10.0],["story_money","Dinheiro/₽",0.002],
     ["save_game","Salvar jogo",8.0],["save_cooldown_s","Cooldown save(s)",120.0],
     ["cutscene_event","Cutscene (Oak)",12.0],["cutscene_mult_step","Mult/Cutscene",0.25],["coord_event","Evento/Gatilho",8.0],["event_approach_mult","Aprox. Evento",0.40],["trainer_battle_start","Batalha Trein.",15.0]
@@ -418,7 +418,7 @@ const WEIGHT_GROUPS = [
   ]},
   { title: "Batalha & Disciplina", color: "var(--warn)", fields: [
     ["battle_dmg","Dano batalha",2.5],["battle_ko","Nocaute (KO)",4.0],["hp_loss","Perda HP",-0.8],["hp_heal","Cura útil",1.5],
-    ["faint_pen","Desmaio",-3.0],["blackout_pen","Blackout",-10.0],["badge_gain","Insígnia",50.0],["step_pen","Custo/passo",-0.01],["stuck_pen","Travado/loop",-0.05],["wall_bump","Bater parede",-0.08],["dialog_move_pen","Mover em Diál.",-0.05],["pts_per_neuron","Pts/Neurônio",0.00001],["layer_depth_mult","Mult. Camada",0.25]
+    ["faint_pen","Desmaio",-3.0],["blackout_pen","Blackout",-10.0],["badge_gain","Insígnia",50.0],["step_pen","Custo/passo",-0.001],["stuck_pen","Travado/loop",-0.03],["wall_bump","Bater parede",-0.04],["dialog_move_pen","Mover em Diál.",-0.02],["pts_per_neuron","Pts/Neurônio",0.0],["layer_depth_mult","Mult. Camada",0.25]
   ]},
   { title: "Valores Raio 5 Blocos (XY + Colisão)", color: "#38bdf8", fields: [
     ["tile_val_0","Livre",0.12],["tile_val_1","Parede/Col.",0.0],["tile_val_2","Porta/Warp",0.98],["tile_val_3","Mato alto",0.38],
