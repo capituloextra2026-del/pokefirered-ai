@@ -622,6 +622,14 @@ def main():
                 if (_mk > 0 and 0 <= best_env < len(vec.envs))
                 else ""
             )
+            all_mems = [
+                {
+                    "id": i,
+                    "ret": round(e.ep_return, 2),
+                    "mem": "".join(_alpha[min(44, int(v * 45))] for v in e.ai_mem[:_mk].tolist()) if _mk > 0 else "",
+                }
+                for i, e in enumerate(vec.envs)
+            ]
 
             discovered = {}
             all_npcs, all_seen, all_caught = set(), set(), set()
@@ -646,6 +654,7 @@ def main():
                 elapsed_s=total_elapsed,
                 best_env=best_env,
                 best_mem_text=best_mem_text,
+                all_mems=all_mems,
                 ranking=ranking,
                 env_grids=[((_e.last_obs or {}).get("local_grid").tolist() if (_e.last_obs or {}).get("local_grid") is not None else []) for _e in vec.envs],
                 action_neuron_avg=act_neuron_avg,

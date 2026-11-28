@@ -262,6 +262,14 @@
     <div class="card"><h2><span>Mapa de Exploração (Mapa Atual)</span><span><span style="color:var(--ok)">■ Porta</span> &nbsp;<span style="color:var(--warn)">● NPC</span> &nbsp;<span style="color:var(--purple)">● Item</span></span></h2><canvas id="ch-map" class="chart"></canvas></div>
   </div>
 
+  <div class="card" id="all-mems-card" style="margin-bottom:12px">
+    <h2>
+      <span>Memória de Todos os Agentes (Ao Vivo)</span>
+      <button onclick="const b=document.getElementById('all-mems-body'); const h=b.style.display==='none'; b.style.display=h?'grid':'none'; this.textContent=h?'Ocultar':'Ver Todos'">Ocultar</button>
+    </h2>
+    <div id="all-mems-body" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:8px"></div>
+  </div>
+
   <div class="card" style="margin-bottom:12px">
     <h2>
       <span>Variáveis do Ambiente, PPO & Transformer (Ao Vivo)</span>
@@ -296,6 +304,14 @@
     </h2>
     <div id="weights-tabs" class="tab-bar"></div>
     <div id="weights-grid"></div>
+  </div>
+
+  <div class="card" id="all-mems-card" style="margin-bottom:12px">
+    <h2>
+      <span>Memória de Todos os Agentes (Ao Vivo)</span>
+      <button onclick="const b=document.getElementById('all-mems-body'); const h=b.style.display==='none'; b.style.display=h?'grid':'none'; this.textContent=h?'Ocultar':'Ver Todos'">Ocultar</button>
+    </h2>
+    <div id="all-mems-body" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:8px"></div>
   </div>
 
   <div class="card" style="margin-bottom:12px">
@@ -1148,6 +1164,19 @@ function render(d) {
   drawMap(d.explored_points || [], d.entities || [], d.ranking || [], g.map_name || "");
 
   const rk = d.ranking || [];
+  const amEl = document.getElementById("all-mems-body");
+  if (amEl && d.all_mems) {
+    amEl.innerHTML = d.all_mems.map(m => {
+      const col = ENV_COLORS[m.id % ENV_COLORS.length];
+      return `<div style="background:#080e1c;border:1px solid #263554;border-radius:8px;padding:8px 10px">
+        <div style="display:flex;justify-content:space-between;font-size:11px;margin-bottom:4px">
+          <span><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${col};margin-right:6px"></span><strong>Sim #${m.id}</strong>${m.id === d.best_env ? ' ★' : ''}</span>
+          <span style="color:var(--muted)">ret ${m.ret.toFixed(1)}</span>
+        </div>
+        <div style="font-family:Consolas,monospace;font-size:12px;color:#facc15;word-break:break-all;letter-spacing:0.6px">${m.mem || "—"}</div>
+      </div>`;
+    }).join("");
+  }
   document.getElementById("rank-body").innerHTML = rk.map(r => {
     const col = ENV_COLORS[r.id % ENV_COLORS.length];
     return `<tr class="${r.id === d.best_env ? 'best' : ''}"><td><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${col};margin-right:6px"></span>#${r.id}${r.waiting ? ' ⏸' : ''}</td><td>${r.ret.toFixed(2)}</td><td>${r.map}</td><td>(${r.x},${r.y})</td><td>${r.tiles}</td><td>${r.steps}</td></tr>`;
