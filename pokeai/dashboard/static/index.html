@@ -55,6 +55,12 @@
       <span>Dispositivo: <strong id="st-dev">CUDA</strong></span>
     </div>
     <div class="btns">
+      <label style="display:flex;align-items:center;gap:4px;font-size:12px;color:var(--muted)">
+        Ep:
+        <input id="inp-maxsteps" type="number" min="20" max="10000" step="50" value="400"
+          style="width:68px;background:#0d1426;color:var(--fg);border:1px solid var(--border);border-radius:5px;padding:3px 6px;font-family:Consolas,monospace" />
+        <button onclick="applyMaxSteps()" title="150 passos ≈ 1 min de jogo">Aplicar</button>
+      </label>
       <button id="btn-pause" onclick="togglePause()">Pausar</button>
       <button id="btn-det" onclick="toggleDet()">Modo: Estocástico</button>
       <button class="primary" onclick="sendCtrl({save:true})">Salvar Checkpoint</button>
@@ -114,6 +120,10 @@ function sendCtrl(obj) {
 }
 function togglePause() { curPaused = !curPaused; sendCtrl({paused: curPaused}); }
 function toggleDet() { curDet = !curDet; sendCtrl({deterministic: curDet}); }
+function applyMaxSteps() {
+  const v = parseInt(document.getElementById("inp-maxsteps").value, 10);
+  if (v >= 20) sendCtrl({max_steps: v});
+}
 
 function drawNN(acts) {
   const c = document.getElementById("nn"), ctx = c.getContext("2d");

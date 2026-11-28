@@ -48,6 +48,7 @@ def run_showcase_loop(
             if dash.paused:
                 time.sleep(0.1)
                 continue
+            env.max_steps = dash.max_steps
             ft = torch.as_tensor(frames[None], dtype=torch.float32, device=device)
             st = torch.as_tensor(state[None], dtype=torch.float32, device=device)
             action, _, _, acts = policy.act(ft, st, deterministic=dash.deterministic, capture=True)
@@ -121,6 +122,7 @@ def main():
     trainer = PPOTrainer(policy, device=device)
 
     dash = DashboardState()
+    dash.max_steps = stage_cfg["max_steps"]
     dash.update_payload(stage=args.stage, stage_name=stage_cfg["name"], device=dev_label)
     srv = start_dashboard_server(dash, port=args.port)
     print(f"[pokeai] Painel web ativo em http://127.0.0.1:{args.port} | device={dev_label}")
@@ -148,6 +150,8 @@ def main():
             if dash.paused:
                 time.sleep(0.1)
                 continue
+            for _e in vec.envs:
+                _e.max_steps = dash.max_steps
 
             buf_f = np.zeros((T, N, 3, 80, 120), dtype=np.float32)
             buf_s = np.zeros((T, N, states.shape[1]), dtype=np.float32)

@@ -20,6 +20,7 @@ class DashboardState:
         self.follow_best = True
         self.pinned_env = 0
         self.save_requested = False
+        self.max_steps = 400
         self.frame_b64 = ""
         self.payload: Dict[str, Any] = {
             "stage": 1,
@@ -55,6 +56,7 @@ class DashboardState:
             self.payload.update(kwargs)
             self.payload["paused"] = self.paused
             self.payload["deterministic"] = self.deterministic
+            self.payload["max_steps"] = self.max_steps
 
     def snapshot_json(self) -> str:
         with self.lock:
@@ -116,6 +118,8 @@ def start_dashboard_server(state: DashboardState, host: str = "127.0.0.1", port:
                         state.pinned_env = int(cmd["pin_env"])
                     if "follow_best" in cmd and cmd["follow_best"]:
                         state.follow_best = True
+                    if "max_steps" in cmd:
+                        state.max_steps = max(20, min(10000, int(cmd["max_steps"])))
                 self._send(200, b'{"ok":true}', "application/json")
             else:
                 self._send(404, b"Not Found", "text/plain")
