@@ -99,6 +99,7 @@
       <h2><span>Estado do Jogo (RAM Direta)</span><span class="pill" id="st-battle">Overworld</span></h2>
       <div class="row"><span>Mapa</span><strong id="g-map">—</strong></div>
       <div class="row"><span>Posição (X, Y)</span><strong id="g-pos">0, 0</strong></div>
+      <div class="row"><span>Tiles 4 Dir.</span><strong id="g-adj" style="font-family:Consolas,monospace;font-size:11px;color:var(--cyan)">—</strong></div>
       <div class="row"><span>Insígnias</span><strong id="g-badges">0</strong></div>
       <div class="row"><span>Dinheiro</span><strong id="g-money">₽0</strong></div>
       <h2 style="margin-top:10px"><span>Equipe Pokémon (XP & Nível)</span><span id="g-dex" style="color:var(--warn)">0 vistos | 0 capt.</span></h2>
@@ -313,6 +314,8 @@ function render(d) {
   const g = d.game || {};
   document.getElementById("g-map").textContent = g.map_name || "—";
   document.getElementById("g-pos").textContent = `${g.x ?? 0}, ${g.y ?? 0}`;
+  const adj = g.adj_names || ["—","—","—","—"];
+  document.getElementById("g-adj").textContent = `↑${adj[0]} ↓${adj[1]} ←${adj[2]} →${adj[3]}`;
   document.getElementById("g-badges").textContent = g.badges ?? 0;
   document.getElementById("g-money").textContent = `₽${g.money ?? 0}`;
   document.getElementById("st-battle").textContent = g.in_battle ? "EM BATALHA" : "Overworld";

@@ -45,8 +45,11 @@ ENT_FMT = "<hhB"    # 5 bytes (x, y, kind)
 ENT_SIZE = struct.calcsize(ENT_FMT)
 HEADER_FMT = "<IBBhhBBBBBBIB"  # frame..party_count (21 bytes)
 TAIL_FMT = "<HBHHQB"           # enemy_species..flags_bitmap + entity_count (16 bytes)
+ADJ_FMT = "<4B"                # adj_tiles[4] (UP, DOWN, LEFT, RIGHT)
+ADJ_SIZE = struct.calcsize(ADJ_FMT)
+TILE_KIND_NAMES = ["Livre", "Parede", "Porta/Warp", "Mato", "Água", "Pulo", "NPC", "Item"]
 SCREEN_BYTES = 120 * 80
-OBS_STRUCT_SIZE = struct.calcsize(HEADER_FMT) + 6 * MON_SIZE + struct.calcsize(TAIL_FMT) + 16 * ENT_SIZE + SCREEN_BYTES
+OBS_STRUCT_SIZE = struct.calcsize(HEADER_FMT) + 6 * MON_SIZE + struct.calcsize(TAIL_FMT) + 16 * ENT_SIZE + ADJ_SIZE + SCREEN_BYTES
 RGB_BYTES = 240 * 160 * 3
 
 
@@ -84,6 +87,8 @@ def parse_obs(raw: bytes) -> dict:
         off += ENT_SIZE
         if i < entity_count and ek > 0:
             entities.append({"x": ex, "y": ey, "kind": ek})
+    adj_tiles = list(struct.unpack_from(ADJ_FMT, raw, off))
+    off += ADJ_SIZE
     screen_gray = np.frombuffer(raw, dtype=np.uint8, count=SCREEN_BYTES, offset=off).reshape(80, 120).copy()
     return {
         "frame": frame,
@@ -106,6 +111,8 @@ def parse_obs(raw: bytes) -> dict:
         "enemy_max_hp": enemy_max_hp,
         "flags_bitmap": flags_bitmap,
         "entities": entities,
+        "adj_tiles": adj_tiles,
+        "adj_names": [TILE_KIND_NAMES[t] if t < len(TILE_KIND_NAMES) else "?" for t in adj_tiles],
         "screen_gray": screen_gray,
     }
 

@@ -36,8 +36,12 @@ def encode_state_vector(obs: dict) -> np.ndarray:
     v[34] = (obs["enemy_hp"] / float(obs["enemy_max_hp"])) if obs["enemy_max_hp"] > 0 else 0.0
     v[35] = 1.0 if obs["enemy_species"] > 0 else 0.0
     fb = obs.get("flags_bitmap", 0)
-    for b in range(12):
+    for b in range(8):
         v[36 + b] = 1.0 if (fb & (1 << b)) else 0.0
+    # Tiles adjacentes nas 4 direções (↑, ↓, ←, →) normalizados
+    adj = obs.get("adj_tiles", [0, 0, 0, 0])
+    for d in range(4):
+        v[44 + d] = adj[d] / 7.0
     return v
 
 

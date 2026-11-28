@@ -88,6 +88,7 @@ def run_showcase_loop(
                     "map_name": map_label(obs["map_group"], obs["map_num"]),
                     "x": obs["x"],
                     "y": obs["y"],
+                    "adj_names": obs.get("adj_names", ["—", "—", "—", "—"]),
                     "badges": bin(obs["badges"]).count("1"),
                     "money": obs["money"],
                     "in_battle": obs["in_battle"],
