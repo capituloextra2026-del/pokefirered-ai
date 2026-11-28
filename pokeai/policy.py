@@ -254,6 +254,7 @@ class FireRedPolicy(nn.Module):
         self.cnn_dim = cnn_dim
         self.mlp_dims: List[int] = list(mlp_dims) if mlp_dims else [256, 128]
         self.thought_cycles: int = max(1, min(4, int(thought_cycles)))
+        self.trace_k: int = 20
         self.sensor_toggles: Dict[str, bool] = dict(DEFAULT_SENSOR_TOGGLES)
         self.register_buffer("state_mask", torch.ones(state_dim, dtype=torch.float32), persistent=False)
         self._use_local_grid_ch = True
@@ -282,21 +283,32 @@ class FireRedPolicy(nn.Module):
         self.feedback_proj = nn.Linear(self.mlp_dims[-1], cnn_dim)
         nn.init.zeros_(self.feedback_proj.weight)
         nn.init.zeros_(self.feedback_proj.bias)
+        # Memória dos últimos K neurônios percorridos antes da camada atual (K ajustável 0..64 ao vivo)
+        self.trace_proj = nn.Linear(64, cnn_dim)
+        nn.init.zeros_(self.trace_proj.weight)
+        nn.init.zeros_(self.trace_proj.bias)
         self.actor = nn.Linear(cum_in, num_actions)
         self.critic = nn.Linear(cum_in, 1)
 
     def _sync_feedback_proj(self, dev) -> None:
         in_d, out_d = self.mlp_dims[-1], self.cnn_dim
-        if self.feedback_proj.in_features == in_d and self.feedback_proj.out_features == out_d:
-            return
-        nfb = nn.Linear(in_d, out_d, device=dev)
-        nn.init.zeros_(nfb.weight)
-        nn.init.zeros_(nfb.bias)
-        ci = min(in_d, self.feedback_proj.in_features)
-        co = min(out_d, self.feedback_proj.out_features)
-        nfb.weight[:co, :ci].copy_(self.feedback_proj.weight[:co, :ci])
-        nfb.bias[:co].copy_(self.feedback_proj.bias[:co])
-        self.feedback_proj = nfb
+        if self.feedback_proj.in_features != in_d or self.feedback_proj.out_features != out_d:
+            nfb = nn.Linear(in_d, out_d, device=dev)
+            nn.init.zeros_(nfb.weight)
+            nn.init.zeros_(nfb.bias)
+            ci = min(in_d, self.feedback_proj.in_features)
+            co = min(out_d, self.feedback_proj.out_features)
+            nfb.weight[:co, :ci].copy_(self.feedback_proj.weight[:co, :ci])
+            nfb.bias[:co].copy_(self.feedback_proj.bias[:co])
+            self.feedback_proj = nfb
+        if self.trace_proj.out_features != out_d:
+            ntp = nn.Linear(64, out_d, device=dev)
+            nn.init.zeros_(ntp.weight)
+            nn.init.zeros_(ntp.bias)
+            co = min(out_d, self.trace_proj.out_features)
+            ntp.weight[:co, :].copy_(self.trace_proj.weight[:co, :])
+            ntp.bias[:co].copy_(self.trace_proj.bias[:co])
+            self.trace_proj = ntp
 
     def set_sensor_toggles(self, toggles: Dict[str, bool]) -> None:
         for k, v in toggles.items():
@@ -471,20 +483,34 @@ class FireRedPolicy(nn.Module):
         last_h = None
         feats = [c, state]
         layer_active_counts = []
+        tk = max(0, min(64, int(self.trace_k)))
+        trace_vec = torch.zeros((frames.shape[0], 64), device=frames.device, dtype=torch.float32)
         for cyc in range(cycles):
             if cyc > 0 and last_h is not None:
-                # Última camada chama a primeira e realimenta todas as camadas!
+                # Última camada chama a primeira e realimenta todas as camadas + trilha dos últimos K neurônios!
                 fb = torch.tanh(self.feedback_proj(last_h))
-                c = torch.relu(c_base + 0.5 * fb)
+                tr_fb = torch.tanh(self.trace_proj(trace_vec)) if tk > 0 else 0.0
+                c = torch.relu(c_base + 0.5 * fb + 0.25 * tr_fb)
             feats = [c, state]
             if cyc == cycles - 1:
                 mlp_acts = []
             for idx, lin in enumerate(self.mlps):
-                raw_h = lin(torch.cat(feats, dim=-1))
+                # Cada camada recebe c enriquecido com a trilha dos últimos K neurônios percorridos antes dela
+                if idx > 0 and tk > 0:
+                    c_tr = torch.relu(c + 0.25 * torch.tanh(self.trace_proj(trace_vec)))
+                    in_vec = torch.cat([c_tr, state] + feats[2:], dim=-1)
+                else:
+                    in_vec = torch.cat(feats, dim=-1)
+                raw_h = lin(in_vec)
                 # Cada neurônio decide se dispara (gate sigmóide próprio * ReLU) e vota direto no Actor/Critic
                 h = torch.relu(raw_h) * torch.sigmoid(raw_h)
                 feats.append(h)
                 last_h = h
+                if tk > 0:
+                    kk = min(tk, h.shape[1])
+                    top_idx = torch.topk(h.detach(), k=kk, dim=-1).indices.float() / max(1.0, float(h.shape[1]))
+                    trace_vec = torch.zeros((h.shape[0], 64), device=h.device, dtype=torch.float32)
+                    trace_vec[:, :kk] = top_idx
                 fired = (h > 0.05).float().sum(dim=-1)
                 if idx >= len(layer_active_counts):
                     layer_active_counts.append(fired)
@@ -541,6 +567,7 @@ class FireRedPolicy(nn.Module):
                 "cnn_dim": self.cnn_dim,
                 "mlp_dims": list(self.mlp_dims),
                 "thought_cycles": cycles,
+                "trace_k": tk,
                 "neurons_fired": int(total_fired[0].item()),
                 "neurons_total": int(sum(self.mlp_dims) * cycles),
                 "layer_stats": layer_stats,

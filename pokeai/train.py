@@ -64,6 +64,7 @@ def run_showcase_loop(
                 with policy_lock:
                     policy.set_sensor_toggles(dash.sensor_toggles)
                     policy.thought_cycles = dash.thought_cycles
+                    policy.trace_k = dash.trace_k
                     action, _, _, acts = policy.act(ft, st, deterministic=dash.deterministic, capture=True)
                     ln = policy.last_layer_neurons[0].cpu().numpy()
                     lmult = float(dash.reward_weights.get("layer_depth_mult", 0.25))
@@ -198,7 +199,9 @@ def main():
     dash = DashboardState()
     dash.max_steps = int(saved_blob.get("max_steps", stage_cfg["max_steps"])) if saved_blob else stage_cfg["max_steps"]
     dash.thought_cycles = max(1, min(4, int(saved_blob.get("thought_cycles", 2)))) if saved_blob else 2
+    dash.trace_k = max(0, min(64, int(saved_blob.get("trace_k", 20)))) if saved_blob else 20
     policy.thought_cycles = dash.thought_cycles
+    policy.trace_k = dash.trace_k
     init_envs = args.envs if args.envs > 0 else (int(saved_blob.get("num_envs", 6)) if saved_blob else 6)
     dash.num_envs = max(1, min(12, init_envs))
     dash.reward_weights = dict(DEFAULT_WEIGHTS)
@@ -238,6 +241,7 @@ def main():
                 "max_steps": ms,
                 "num_envs": ne,
                 "thought_cycles": dash.thought_cycles,
+                "trace_k": dash.trace_k,
                 "reward_weights": rw,
                 "sensor_toggles": stog,
             }, tmp_pt)
@@ -317,6 +321,7 @@ def main():
                 st = torch.as_tensor(states, dtype=torch.float32, device=device)
                 with policy_lock:
                     policy.thought_cycles = dash.thought_cycles
+                    policy.trace_k = dash.trace_k
                     act, lp, val, _ = policy.act(ft, st)
                     ln_batch = policy.last_layer_neurons.cpu().numpy()  # [N, L]
                 act_np = act.cpu().numpy()
