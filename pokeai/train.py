@@ -33,6 +33,7 @@ def run_showcase_loop(
     stage: int,
     frameskip: int,
     policy: FireRedPolicy,
+    policy_lock: threading.Lock,
     device: torch.device,
     dash: DashboardState,
     stop_evt: threading.Event,
@@ -48,20 +49,24 @@ def run_showcase_loop(
             if dash.paused:
                 time.sleep(0.1)
                 continue
-            env.max_steps = dash.max_steps
-            if dash.reward_weights:
-                env.tracker.weights.update(dash.reward_weights)
-            ft = torch.as_tensor(frames[None], dtype=torch.float32, device=device)
-            st = torch.as_tensor(state[None], dtype=torch.float32, device=device)
-            action, _, _, acts = policy.act(ft, st, deterministic=dash.deterministic, capture=True)
-            act_i = int(action.item())
             try:
+                env.max_steps = dash.max_steps
+                if dash.reward_weights:
+                    env.tracker.weights.update(dash.reward_weights)
+                ft = torch.as_tensor(frames[None], dtype=torch.float32, device=device)
+                st = torch.as_tensor(state[None], dtype=torch.float32, device=device)
+                with policy_lock:
+                    action, _, _, acts = policy.act(ft, st, deterministic=dash.deterministic, capture=True)
+                act_i = int(action.item())
                 frames, state, rew, done, info = env.step(act_i, want_rgb=True)
-            except (EOFError, BrokenPipeError, OSError):
-                env._start_proc()
-                frames, state, obs = env.reset()
-                cur_map = (obs["map_group"], obs["map_num"])
-                explored = [(obs["x"], obs["y"])]
+            except Exception:
+                try:
+                    env._start_proc()
+                    frames, state, obs = env.reset()
+                    cur_map = (obs["map_group"], obs["map_num"])
+                    explored = [(obs["x"], obs["y"])]
+                except Exception:
+                    time.sleep(0.2)
                 continue
             obs = info["obs"]
             if info["rgb"] is not None:
@@ -159,9 +164,10 @@ def main():
     print(f"[pokeai] Painel web ativo em http://127.0.0.1:{args.port} | device={dev_label}")
 
     stop_evt = threading.Event()
+    policy_lock = threading.Lock()
     show_thread = threading.Thread(
         target=run_showcase_loop,
-        args=(args.exe, ckpt_path, args.stage, args.frameskip, policy, device, dash, stop_evt, os.path.join(run_dir, "showcase")),
+        args=(args.exe, ckpt_path, args.stage, args.frameskip, policy, policy_lock, device, dash, stop_evt, os.path.join(run_dir, "showcase")),
         daemon=True,
     )
     show_thread.start()
@@ -290,15 +296,16 @@ def main():
                 with dash.lock:
                     reqs = list(dash.resize_queue)
                     dash.resize_queue.clear()
-                for kind, lyr, dlt in reqs:
-                    if kind == "resize":
-                        policy.resize_hidden(lyr, dlt)
-                    elif kind == "depth":
-                        if dlt > 0:
-                            policy.add_layer()
-                        elif dlt < 0:
-                            policy.remove_layer()
-                trainer.optimizer = torch.optim.Adam(policy.parameters(), lr=3e-4, eps=1e-5)
+                with policy_lock:
+                    for kind, lyr, dlt in reqs:
+                        if kind == "resize":
+                            policy.resize_hidden(lyr, dlt)
+                        elif kind == "depth":
+                            if dlt > 0:
+                                policy.add_layer()
+                            elif dlt < 0:
+                                policy.remove_layer()
+                    trainer.optimizer = torch.optim.Adam(policy.parameters(), lr=3e-4, eps=1e-5)
             if dash.save_requested:
                 torch.save(policy.state_dict(), os.path.join(run_dir, f"policy_{total_steps}.pt"))
                 dash.save_requested = False
