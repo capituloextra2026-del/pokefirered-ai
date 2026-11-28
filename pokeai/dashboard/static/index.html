@@ -681,14 +681,19 @@ function render(d) {
   }
   if (d.activations && d.activations.layer_stats) {
     window._layerHist = window._layerHist || {};
+    window._layerFreqHist = window._layerFreqHist || {};
     const barColors = ["#a855f7","#22c55e","#14b8a6","#eab308","#f97316","#ec4899","#f43f5e"];
     document.getElementById("layer-freq-bars").innerHTML = d.activations.layer_stats.map((ls, idx) => {
       const h = (window._layerHist[ls.name] = window._layerHist[ls.name] || []);
+      const fh = (window._layerFreqHist[ls.name] = window._layerFreqHist[ls.name] || []);
       h.push(ls.fired);
+      fh.push(ls.freq);
       if (h.length > 20) h.shift();
-      const avg20 = h.reduce((a, b) => a + b, 0) / h.length;
+      if (fh.length > 20) fh.shift();
+      const avgN20 = h.reduce((a, b) => a + b, 0) / h.length;
+      const avgF20 = fh.reduce((a, b) => a + b, 0) / fh.length;
       const col = barColors[idx % barColors.length];
-      return `<div class="bar-wrap"><span style="width:44px;color:${col};font-weight:700">${ls.name}</span><div class="bar-bg"><div class="bar-fill" style="width:${Math.min(100, ls.freq).toFixed(1)}%;background:${col}"></div></div><span style="width:128px;text-align:right;color:var(--muted)">${ls.freq.toFixed(0)}% | m20:${avg20.toFixed(0)}</span></div>`;
+      return `<div class="bar-wrap"><span style="width:44px;color:${col};font-weight:700">${ls.name}</span><div class="bar-bg"><div class="bar-fill" style="width:${Math.min(100, ls.freq).toFixed(1)}%;background:${col}"></div></div><span style="width:195px;text-align:right;color:var(--muted)">${ls.freq.toFixed(0)}% | méd20: <strong style="color:var(--fg)">${avgF20.toFixed(0)}%</strong> (${avgN20.toFixed(0)}n)</span></div>`;
     }).join("");
   }
   drawNN(d.activations || {});
