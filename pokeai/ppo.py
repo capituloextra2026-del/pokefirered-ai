@@ -1,9 +1,46 @@
-"""Implementação limpa de PPO (GAE, clipping, entropia) em PyTorch."""
-from typing import Dict, Tuple
+"""Implementação limpa de PPO + symlog (DreamerV3) + PPG (Phasic Policy Gradient) + SIL (Self-Imitation Learning)."""
+from typing import Dict, List, Tuple
 import numpy as np
 import torch
 import torch.nn as nn
 from torch.distributions import Categorical
+
+
+def symlog(x: torch.Tensor) -> torch.Tensor:
+    return torch.sign(x) * torch.log1p(torch.abs(x))
+
+
+def symexp(x: torch.Tensor) -> torch.Tensor:
+    return torch.sign(x) * torch.expm1(torch.clamp(torch.abs(x), max=12.0))
+
+
+class SILBuffer:
+    """Self-Imitation Learning: guarda transições raras onde R > V(s) para consolidar marcos fortuitos."""
+
+    def __init__(self, capacity: int = 2048):
+        self.capacity = capacity
+        self.data: List[Tuple[np.ndarray, np.ndarray, int, np.ndarray, float]] = []
+
+    def add_batch(self, frames: np.ndarray, states: np.ndarray, actions: np.ndarray, masks: np.ndarray, returns: np.ndarray, values: np.ndarray) -> None:
+        for i in range(len(actions)):
+            if returns[i] > values[i] + 0.05:
+                if len(self.data) >= self.capacity:
+                    self.data.pop(0)
+                self.data.append((frames[i], states[i], int(actions[i]), masks[i], float(returns[i])))
+
+    def sample(self, batch_size: int):
+        if len(self.data) < 16:
+            return None
+        n = min(batch_size, len(self.data))
+        idxs = np.random.choice(len(self.data), size=n, replace=False)
+        fs, ss, acs, ms, rets = zip(*(self.data[j] for j in idxs))
+        return (
+            np.stack(fs, axis=0),
+            np.stack(ss, axis=0),
+            np.array(acs, dtype=np.int64),
+            np.stack(ms, axis=0),
+            np.array(rets, dtype=np.float32),
+        )
 
 
 def compute_gae(
@@ -50,6 +87,10 @@ class PPOTrainer:
         self.max_grad_norm = max_grad_norm
         self.epochs = epochs
         self.minibatch_size = minibatch_size
+        self.use_symlog = True
+        self.sil_coef = 0.10
+        self.ppg_kl_coef = 0.50
+        self.sil_buf = SILBuffer(capacity=2048)
 
     def update(self, batch: Dict[str, np.ndarray]) -> Dict[str, float]:
         frames = torch.as_tensor(batch["frames"], dtype=torch.float32, device=self.device)
@@ -67,7 +108,9 @@ class PPOTrainer:
         n = frames.shape[0]
         mb = min(self.minibatch_size, n)
         pg_losses, vf_losses, ents, kls, gnorms = [], [], [], [], []
+        target_v = symlog(returns) if self.use_symlog else returns
 
+        # Fase 1 (PPO Política Pura - sem interferência de gradientes auxiliares)
         for _ in range(self.epochs):
             perm = torch.randperm(n, device=self.device)
             for start in range(0, n, mb):
@@ -86,13 +129,8 @@ class PPOTrainer:
                 pg1 = -adv[idx] * ratio
                 pg2 = -adv[idx] * torch.clamp(ratio, 1.0 - self.clip_eps, 1.0 + self.clip_eps)
                 pg_loss = torch.max(pg1, pg2).mean()
-                vf_loss = 0.5 * ((values - returns[idx]) ** 2).mean()
+                vf_loss = 0.5 * ((values - target_v[idx]) ** 2).mean()
                 loss = pg_loss + self.vf_coef * vf_loss - self.ent_coef * entropy
-                if t_dpos is not None and hasattr(self.policy, "last_aux"):
-                    ap, ac, ad = self.policy.last_aux
-                    loss = loss + 0.05 * ((ap - t_dpos[idx]) ** 2).mean()
-                    loss = loss + 0.05 * nn.functional.binary_cross_entropy_with_logits(ac, t_col[idx])
-                    loss = loss + 0.05 * nn.functional.binary_cross_entropy_with_logits(ad, t_dlg[idx])
 
                 self.optimizer.zero_grad()
                 loss.backward()
@@ -105,10 +143,60 @@ class PPOTrainer:
                 kls.append(float(approx_kl))
                 gnorms.append(float(gn.item() if hasattr(gn, "item") else gn))
 
+        # Fase 2 (PPG Auxiliar com âncora KL + RND Predictor)
+        if t_dpos is not None and hasattr(self.policy, "last_aux"):
+            with torch.no_grad():
+                ref_logits, all_v_raw, _ = self.policy(frames, states, action_mask=masks)
+                ref_probs = torch.softmax(ref_logits, dim=-1)
+                pred_v_real = symexp(all_v_raw) if self.use_symlog else all_v_raw
+            # Alimenta SIL buffer com trajetórias onde R > V(s)
+            m_np = batch["action_masks"] if "action_masks" in batch else np.ones((n, 9), dtype=np.bool_)
+            self.sil_buf.add_batch(batch["frames"], batch["states"], batch["actions"], m_np, batch["returns"], pred_v_real.cpu().numpy())
+
+            perm = torch.randperm(n, device=self.device)[:mb]
+            am = masks[perm] if masks is not None else None
+            logits_aux, _, _ = self.policy(frames[perm], states[perm], action_mask=am)
+            ap, ac, ad = self.policy.last_aux
+            kl_anchor = (ref_probs[perm] * (torch.log(ref_probs[perm] + 1e-8) - torch.log_softmax(logits_aux, dim=-1))).sum(dim=-1).mean()
+            aux_loss = (
+                0.05 * ((ap - t_dpos[perm]) ** 2).mean()
+                + 0.05 * nn.functional.binary_cross_entropy_with_logits(ac, t_col[perm])
+                + 0.05 * nn.functional.binary_cross_entropy_with_logits(ad, t_dlg[perm])
+                + self.ppg_kl_coef * kl_anchor
+            )
+            if hasattr(self.policy, "rnd_loss"):
+                aux_loss = aux_loss + self.policy.rnd_loss(states[perm])
+            self.optimizer.zero_grad()
+            aux_loss.backward()
+            nn.utils.clip_grad_norm_(self.policy.parameters(), self.max_grad_norm)
+            self.optimizer.step()
+
+        # Fase 3 (SIL - Self-Imitation Learning off-policy para consolidar marcos raros)
+        if self.sil_coef > 0.0:
+            sb = self.sil_buf.sample(mb)
+            if sb is not None:
+                sf, ss, sa, sm, sr = sb
+                sf_t = torch.as_tensor(sf, dtype=torch.float32, device=self.device)
+                ss_t = torch.as_tensor(ss, dtype=torch.float32, device=self.device)
+                sa_t = torch.as_tensor(sa, dtype=torch.long, device=self.device)
+                sm_t = torch.as_tensor(sm, dtype=torch.bool, device=self.device)
+                sr_t = torch.as_tensor(sr, dtype=torch.float32, device=self.device)
+                s_logits, s_val, _ = self.policy(sf_t, ss_t, action_mask=sm_t)
+                s_val_real = symexp(s_val) if self.use_symlog else s_val
+                sil_adv = torch.clamp(sr_t - s_val_real.detach(), min=0.0, max=10.0)
+                s_logp = Categorical(logits=s_logits).log_prob(sa_t)
+                s_target = symlog(sr_t) if self.use_symlog else sr_t
+                sil_loss = self.sil_coef * ((-s_logp * sil_adv).mean() + 0.5 * ((s_val - s_target) ** 2).mean())
+                self.optimizer.zero_grad()
+                sil_loss.backward()
+                nn.utils.clip_grad_norm_(self.policy.parameters(), self.max_grad_norm)
+                self.optimizer.step()
+
         with torch.no_grad():
             _, all_v, _ = self.policy(frames, states)
+            all_v_real = symexp(all_v) if self.use_symlog else all_v
             var_y = torch.var(returns)
-            ev = float((1.0 - torch.var(returns - all_v) / (var_y + 1e-8)).item()) if var_y > 1e-8 else 0.0
+            ev = float((1.0 - torch.var(returns - all_v_real) / (var_y + 1e-8)).item()) if var_y > 1e-8 else 0.0
 
         return {
             "pg_loss": float(np.mean(pg_losses)),

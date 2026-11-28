@@ -17,7 +17,7 @@ from .policy import (
     compute_valid_action_mask,
     type_effectiveness,
 )
-from .ppo import PPOTrainer, compute_gae
+from .ppo import PPOTrainer, compute_gae, symexp
 from .rewards import DEFAULT_WEIGHTS, STAGES, exp_curve_info, map_label
 from .vecenv import VecFireRedEnv
 
@@ -340,6 +340,8 @@ def main():
                     _e.tracker.weights.update(dash.reward_weights)
             trainer.ent_coef = float(dash.env_vars.get("ent_coef", 0.02))
             trainer.clip_eps = float(dash.env_vars.get("clip_eps", 0.2))
+            trainer.use_symlog = bool(dash.env_vars.get("use_symlog", True))
+            trainer.sil_coef = float(dash.env_vars.get("sil_coef", 0.10))
             _lr = float(dash.env_vars.get("lr", 3e-4))
             for _pg in trainer.optimizer.param_groups:
                 _pg["lr"] = _lr
@@ -381,6 +383,9 @@ def main():
                     policy.attn_strength = float(dash.env_vars.get("attn_strength", 1.0))
                     act, lp, val, _ = policy.act(ft, st, act_hist=ah_batch, rad5_xy=r5_batch, mem_vec=mv_batch, action_mask=am_t)
                     new_mems = policy.last_mem_write.cpu().numpy()
+                    rnd_b = policy.rnd_intrinsic(st).cpu().numpy()
+                    if trainer.use_symlog:
+                        val = symexp(val)
                 for _idx, _e in enumerate(vec.envs):
                     _e.ai_mem = new_mems[_idx]
                     ln_batch = policy.last_layer_neurons.cpu().numpy()  # [N, L]
@@ -425,6 +430,9 @@ def main():
                         dtype=np.float32,
                     )
                     rew = rew + over_mask * fired_per_env * mpen
+                rnd_c = float(dash.env_vars.get("rnd_coef", 0.05))
+                if rnd_c > 0.0:
+                    rew = rew + rnd_b * rnd_c
                 buf_r[t] = rew
                 buf_d[t] = done
                 total_steps += N
@@ -438,6 +446,8 @@ def main():
                         torch.as_tensor(frames, dtype=torch.float32, device=device),
                         torch.as_tensor(states, dtype=torch.float32, device=device),
                     )
+                    if trainer.use_symlog:
+                        last_v = symexp(last_v)
                 last_v_np = last_v.cpu().numpy()
 
             adv, ret = compute_gae(buf_r, buf_v, buf_d, last_v_np, gamma=float(dash.env_vars.get("gamma", 0.99)))

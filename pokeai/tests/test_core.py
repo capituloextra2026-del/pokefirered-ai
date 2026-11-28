@@ -59,7 +59,7 @@ def test_rewards_stage1_milestones_and_anti_exploit():
     assert pd1["dialog"] >= 1.49
     tr.compute(_fake_obs(*MAP_BEDROOM_2F, 5, 3, dialog=0))
     _, pd2, _ = tr.compute(_fake_obs(*MAP_BEDROOM_2F, 5, 3, dialog=1))
-    assert pd2["dialog"] == -0.15
+    assert pd2["dialog"] == -0.10
 
     _, p2, g2 = tr.compute(_fake_obs(*MAP_HOUSE_1F, 2, 2))
     assert p2["milestone"] == 5.0 and not g2

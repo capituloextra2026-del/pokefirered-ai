@@ -339,6 +339,11 @@ class FireRedPolicy(nn.Module):
         self.aux_pos_head = nn.Linear(cum_in, 2)
         self.aux_col_head = nn.Linear(cum_in, 1)
         self.aux_dlg_head = nn.Linear(cum_in, 1)
+        # Módulo RND: Random Network Distillation sobre estado (curiosidade semântica além de X,Y)
+        self.rnd_target = nn.Sequential(nn.Linear(state_dim, 64), nn.ReLU(), nn.Linear(64, 32))
+        for p in self.rnd_target.parameters():
+            p.requires_grad = False
+        self.rnd_pred = nn.Sequential(nn.Linear(state_dim, 64), nn.ReLU(), nn.Linear(64, 32))
         # Computação condicional: a própria IA escolhe o limiar de disparo (budget) por camada em cada passo
         self.budget_head = nn.Linear(cnn_dim + state_dim, len(self.mlps))
         nn.init.zeros_(self.budget_head.weight)
@@ -732,6 +737,19 @@ class FireRedPolicy(nn.Module):
                 "layer_stats": layer_stats,
             }
         return logits, value, acts
+
+    @torch.no_grad()
+    def rnd_intrinsic(self, state: torch.Tensor) -> torch.Tensor:
+        """Erro de predição RND (novidade semântica de inventário, equipe, flags e mapa)."""
+        t = self.rnd_target(state)
+        p = self.rnd_pred(state)
+        return ((t - p) ** 2).mean(dim=-1).clamp(0.0, 1.0)
+
+    def rnd_loss(self, state: torch.Tensor) -> torch.Tensor:
+        with torch.no_grad():
+            t = self.rnd_target(state)
+        p = self.rnd_pred(state)
+        return ((t - p) ** 2).mean()
 
     @torch.no_grad()
     def act(
