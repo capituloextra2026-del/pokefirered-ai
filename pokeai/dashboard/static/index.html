@@ -32,7 +32,8 @@
   .grid2 { display: grid; grid-template-columns: 1fr 310px; gap: 12px; margin-bottom: 12px; }
   @media (max-width: 1180px) { .grid3, .grid3b, .grid2 { grid-template-columns: 1fr; } }
   .card { background: linear-gradient(180deg, var(--card2), var(--card)); border: 1px solid var(--border);
-    border-radius: 10px; padding: 12px; box-shadow: 0 4px 16px rgba(0,0,0,0.28); transition: border-color 0.15s, box-shadow 0.15s; }
+    border-radius: 10px; padding: 12px; box-shadow: 0 4px 16px rgba(0,0,0,0.28); transition: border-color 0.15s, box-shadow 0.15s;
+    resize: vertical; overflow: auto; min-height: 90px; }
   .card.lego-over { border-color: var(--cyan); box-shadow: 0 0 0 2px rgba(56,189,248,0.35); }
   .card.lego-collapsed > *:not(h2) { display: none !important; }
   .lego-bar { display: inline-flex; align-items: center; gap: 3px; margin-left: 6px; }
@@ -879,7 +880,8 @@ function saveLegoLayout() {
   if (!board) return;
   const state = Array.from(board.children).map(el => ({
     id: el.dataset.legoId,
-    span: LEGO_SPANS.find(s => el.classList.contains(s)) || "span-6",
+    cols: parseInt(el.dataset.legoCols || "4", 10),
+    height: el.style.height || "",
     collapsed: el.classList.contains("lego-collapsed"),
   }));
   try { localStorage.setItem(LEGO_KEY, JSON.stringify(state)); } catch(e) {}
@@ -915,23 +917,22 @@ function resetLegoLayout() {
 
       const bar = document.createElement("span");
       bar.className = "lego-bar";
-      const btnSize = document.createElement("button");
-      btnSize.className = "lego-btn";
-      btnSize.title = "Alternar largura do bloco (1/3, 1/2, 2/3, Full)";
-      const syncLbl = () => {
-        const cur = LEGO_SPANS.find(s => card.classList.contains(s)) || "span-4";
-        btnSize.textContent = LEGO_LABELS[cur];
+      const setCols = (n) => {
+        const c = Math.max(2, Math.min(12, n));
+        card.dataset.legoCols = String(c);
+        card.style.gridColumn = `span ${c}`;
+        lblCols.textContent = `${c}/12`;
       };
-      syncLbl();
-      btnSize.onclick = (ev) => {
-        ev.stopPropagation();
-        const cur = LEGO_SPANS.find(s => card.classList.contains(s)) || "span-4";
-        const nxt = LEGO_SPANS[(LEGO_SPANS.indexOf(cur) + 1) % LEGO_SPANS.length];
-        LEGO_SPANS.forEach(s => card.classList.remove(s));
-        card.classList.add(nxt);
-        syncLbl();
-        saveLegoLayout();
-      };
+      const btnWDec = document.createElement("button");
+      btnWDec.className = "lego-btn"; btnWDec.textContent = "◀"; btnWDec.title = "Diminuir largura";
+      const lblCols = document.createElement("span");
+      lblCols.style.cssText = "font-size:10px;color:var(--muted);min-width:26px;text-align:center";
+      const btnWInc = document.createElement("button");
+      btnWInc.className = "lego-btn"; btnWInc.textContent = "▶"; btnWInc.title = "Aumentar largura";
+      const initC = idx === 0 ? 4 : idx === 1 ? 5 : idx === 2 ? 3 : (idx === 3 || idx >= 9 ? 12 : (idx === 4 ? 8 : 4));
+      setCols(initC);
+      btnWDec.onclick = (ev) => { ev.stopPropagation(); setCols(parseInt(card.dataset.legoCols || "4", 10) - 1); saveLegoLayout(); };
+      btnWInc.onclick = (ev) => { ev.stopPropagation(); setCols(parseInt(card.dataset.legoCols || "4", 10) + 1); saveLegoLayout(); };
       const btnMin = document.createElement("button");
       btnMin.className = "lego-btn";
       btnMin.textContent = "−";
@@ -942,9 +943,12 @@ function resetLegoLayout() {
         btnMin.textContent = card.classList.contains("lego-collapsed") ? "+" : "−";
         saveLegoLayout();
       };
-      bar.appendChild(btnSize);
+      bar.appendChild(btnWDec);
+      bar.appendChild(lblCols);
+      bar.appendChild(btnWInc);
       bar.appendChild(btnMin);
       h2.appendChild(bar);
+      card.addEventListener("mouseup", () => saveLegoLayout());
     }
     card.addEventListener("dragstart", () => { dragEl = card; card.style.opacity = "0.5"; });
     card.addEventListener("dragend", () => { dragEl = null; card.style.opacity = "1"; board.querySelectorAll(".lego-over").forEach(x => x.classList.remove("lego-over")); saveLegoLayout(); });
@@ -970,13 +974,17 @@ function resetLegoLayout() {
       saved.forEach(item => {
         const el = board.querySelector(`[data-lego-id="${item.id}"]`);
         if (!el) return;
-        LEGO_SPANS.forEach(s => el.classList.remove(s));
-        if (LEGO_SPANS.includes(item.span)) el.classList.add(item.span);
+        if (item.cols) {
+          const c = Math.max(2, Math.min(12, parseInt(item.cols, 10)));
+          el.dataset.legoCols = String(c);
+          el.style.gridColumn = `span ${c}`;
+          const lbl = el.querySelector(".lego-bar span");
+          if (lbl) lbl.textContent = `${c}/12`;
+        }
+        if (item.height) el.style.height = item.height;
         if (item.collapsed) el.classList.add("lego-collapsed");
-        const b = el.querySelector(".lego-bar .lego-btn");
-        if (b && LEGO_LABELS[item.span]) b.textContent = LEGO_LABELS[item.span];
-        const bm = el.querySelectorAll(".lego-bar .lego-btn")[1];
-        if (bm) bm.textContent = item.collapsed ? "+" : "−";
+        const btns = el.querySelectorAll(".lego-bar .lego-btn");
+        if (btns.length >= 3) btns[2].textContent = item.collapsed ? "+" : "−";
         board.appendChild(el);
       });
     }
