@@ -72,10 +72,17 @@ def run_showcase_loop(
                     lmult = float(dash.reward_weights.get("layer_depth_mult", 0.25))
                     ppn = float(dash.reward_weights.get("pts_per_neuron", 0.00001))
                     t_bonus = float(sum(ln[i] * (1.0 + lmult * i) for i in range(len(ln)))) * ppn
+                    fired_tot = float(ln.sum())
                 act_i = int(action.item())
                 frames, state, rew, done, info = env.step(act_i, want_rgb=True)
                 rew += t_bonus
                 info["reward_parts"]["neuron"] = round(t_bonus, 5)
+                mlim = float(dash.reward_weights.get("map_stay_limit_s", 45.0))
+                mpen = float(dash.reward_weights.get("map_overstay_per_neuron", -0.00005))
+                if mlim > 0 and mpen != 0.0 and not info["obs"]["in_battle"] and env.tracker.map_stay_steps > mlim * 2.5:
+                    ov = fired_tot * mpen
+                    rew += ov
+                    info["reward_parts"]["overstay"] = round(ov, 4)
             except Exception:
                 try:
                     env._start_proc()
@@ -116,6 +123,8 @@ def run_showcase_loop(
                 local_grid=lg.tolist() if lg is not None else [],
                 game={
                     "map_name": map_label(obs["map_group"], obs["map_num"]),
+                    "map_stay_s": round(env.tracker.map_stay_steps / 2.5, 1),
+                    "map_limit_s": float(dash.reward_weights.get("map_stay_limit_s", 45.0)),
                     "x": obs["x"],
                     "y": obs["y"],
                     "facing": obs.get("facing_name", "—"),
@@ -347,6 +356,15 @@ def main():
                 if ppn != 0.0:
                     w_layers = np.array([1.0 + lmult * i for i in range(ln_batch.shape[1])], dtype=np.float32)
                     rew = rew + (ln_batch @ w_layers) * ppn
+                mlim = float(dash.reward_weights.get("map_stay_limit_s", 45.0))
+                mpen = float(dash.reward_weights.get("map_overstay_per_neuron", -0.00005))
+                if mlim > 0 and mpen != 0.0:
+                    lim_steps = mlim * 2.5
+                    over_mask = np.array(
+                        [1.0 if (e.tracker.map_stay_steps > lim_steps and not (e.last_obs or {}).get("in_battle", 0)) else 0.0 for e in vec.envs],
+                        dtype=np.float32,
+                    )
+                    rew = rew + over_mask * fired_per_env * mpen
                 buf_r[t] = rew
                 buf_d[t] = done
                 total_steps += N

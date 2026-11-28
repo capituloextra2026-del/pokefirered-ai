@@ -158,6 +158,8 @@ DEFAULT_WEIGHTS: Dict[str, float] = {
     "map_global": 6.0,
     "waypoint": 0.35,
     "area_scale": 1.0,
+    "map_stay_limit_s": 45.0,
+    "map_overstay_per_neuron": -0.00005,
     # Interações & História
     "dialog_new": 0.50,
     "dialog_global": 1.0,
@@ -211,6 +213,8 @@ class RewardTracker:
     seen_cutscenes: Set[Tuple[int, int]] = field(default_factory=set)
     seen_trainer_battles: Set[Tuple[int, int, int, int]] = field(default_factory=set)
     last_in_battle: int = 0
+    cur_map_id: Tuple[int, int] = (-1, -1)
+    map_stay_steps: int = 0
     best_dist_by_map: Dict[Tuple[int, int], int] = field(default_factory=dict)
     recent_pos: List[Tuple[int, int, int, int]] = field(default_factory=list)
     party_levels: List[int] = field(default_factory=list)
@@ -238,9 +242,16 @@ class RewardTracker:
         self.seen_cutscenes.clear()
         self.seen_trainer_battles.clear()
         self.last_in_battle = obs["in_battle"]
+        self.cur_map_id = (obs["map_group"], obs["map_num"])
+        self.map_stay_steps = 0
         self.best_dist_by_map.clear()
         self.recent_pos.clear()
         cur_map = (obs["map_group"], obs["map_num"])
+        if cur_map != self.cur_map_id:
+            self.cur_map_id = cur_map
+            self.map_stay_steps = 0
+        elif not obs["in_battle"]:
+            self.map_stay_steps += 1
         pos = (obs["map_group"], obs["map_num"], obs["x"], obs["y"])
         self.visited_tiles.add(pos)
         self.visited_maps.add(cur_map)
@@ -283,6 +294,11 @@ class RewardTracker:
             "wall": 0.0,
         }
         cur_map = (obs["map_group"], obs["map_num"])
+        if cur_map != self.cur_map_id:
+            self.cur_map_id = cur_map
+            self.map_stay_steps = 0
+        elif not obs["in_battle"]:
+            self.map_stay_steps += 1
         pos = (obs["map_group"], obs["map_num"], obs["x"], obs["y"])
         area_mult = 1.0 + (AREA_MULTIPLIER.get(cur_map, 1.0 + 0.25 * len(self.visited_maps)) - 1.0) * w["area_scale"]
 

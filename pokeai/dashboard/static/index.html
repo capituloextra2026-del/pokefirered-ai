@@ -275,7 +275,8 @@ function toggleSensor(k, val) {
 const WEIGHT_GROUPS = [
   { title: "Exploração & Mapas", color: "var(--cyan)", fields: [
     ["tile_new","Tile novo",0.25],["tile_global","Fronteira tile",0.35],["tile_revisit","Tile repetido",-0.015],
-    ["map_new","Novo mapa",2.5],["map_global","Descoberta área",6.0],["waypoint","Waypoint saída",0.35],["area_scale","Escala p/ área",1.0]
+    ["map_new","Novo mapa",2.5],["map_global","Descoberta área",6.0],["waypoint","Waypoint saída",0.35],["area_scale","Escala p/ área",1.0],
+    ["map_stay_limit_s","Timer mapa(s)",45.0],["map_overstay_per_neuron","Penal/neur.mapa",-0.00005]
   ]},
   { title: "Interações & História", color: "var(--purple)", fields: [
     ["dialog_new","Novo NPC/obj",0.5],["dialog_global","Bônus global NPC",1.0],["dialog_repeat","Item/NPC repet.",-0.15],
@@ -614,7 +615,9 @@ function render(d) {
   const g = d.game || {};
   const cm = g.map_conn_mask || 0;
   const conns = [(cm&1)?"N":"", (cm&2)?"S":"", (cm&4)?"W":"", (cm&8)?"E":""].filter(Boolean).join("/") || "Interior";
-  document.getElementById("g-map").textContent = `${g.map_name || "—"} [${conns}]`;
+  const ms = g.map_stay_s ?? 0, ml = g.map_limit_s ?? 45;
+  const overTag = (ml > 0 && ms > ml) ? ` ⚠${ms.toFixed(0)}/${ml}s` : (ml > 0 ? ` (${ms.toFixed(0)}/${ml}s)` : "");
+  document.getElementById("g-map").textContent = `${g.map_name || "—"} [${conns}]${overTag}`;
   document.getElementById("g-pos").textContent = `${g.x ?? 0}, ${g.y ?? 0} (${g.facing || "—"})`;
   const adj = g.adj_names || ["—","—","—","—"];
   document.getElementById("g-adj").textContent = `↑${adj[0]} ↓${adj[1]} ←${adj[2]} →${adj[3]}`;
