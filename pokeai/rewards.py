@@ -195,6 +195,7 @@ DEFAULT_WEIGHTS: Dict[str, float] = {
     "step_pen": -0.01,
     "stuck_pen": -0.05,
     "wall_bump": -0.08,
+    "dialog_move_pen": -0.05,
     "pts_per_neuron": 0.00001,
     "layer_depth_mult": 0.25,
     # Valores numéricos modulares dos 8 tipos de objeto/colisão no raio de 5 blocos (11x11)
@@ -390,6 +391,10 @@ class RewardTracker:
             adj = obs.get("adj_tiles", [0, 0, 0, 0])
             if adj[action - 4] == 1:
                 parts["wall"] += w.get("wall_bump", -0.08)
+
+        # Penalidade por usar teclas de movimento durante uma caixa de diálogo
+        if obs["dialog_active"] and 4 <= action <= 7:
+            parts["dialog"] += w.get("dialog_move_pen", -0.05)
 
         # Início de batalha contra treinador (ex: Rival no lab, treinadores de rota, líderes de ginásio)
         if obs["in_battle"] and not self.last_in_battle and (obs.get("battle_flags", 0) & 1):
