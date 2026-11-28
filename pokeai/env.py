@@ -249,7 +249,7 @@ class FireRedEnv:
         self.ep_return = 0.0
         self.last_obs: Optional[dict] = None
         self.last_action = 0
-        self.action_hist: deque = deque(maxlen=32)
+        self.action_hist: deque = deque(maxlen=256)
         self.stuck_steps = 0
         self.steps_since_reward = 0
         self._prev_pos = (0, 0, 0, 0)
@@ -367,10 +367,10 @@ class FireRedEnv:
         return frames_arr, state_vec, float(reward), bool(done), info
 
     def action_hist_vec(self) -> np.ndarray:
-        """Vetor fixo de 32 floats com as últimas ações (mais recente primeiro, normalizado em (0, 1])."""
-        v = np.zeros(32, dtype=np.float32)
+        """Vetor fixo de 256 floats com as últimas ações (mais recente primeiro, normalizado em (0, 1])."""
+        v = np.zeros(256, dtype=np.float32)
         for i, a in enumerate(reversed(self.action_hist)):
-            if i >= 32:
+            if i >= 256:
                 break
             v[i] = (float(a) + 1.0) / float(NUM_ACTIONS)
         return v

@@ -284,12 +284,12 @@ class FireRedPolicy(nn.Module):
         self.feedback_proj = nn.Linear(self.mlp_dims[-1], cnn_dim)
         nn.init.zeros_(self.feedback_proj.weight)
         nn.init.zeros_(self.feedback_proj.bias)
-        # Memória dos últimos K neurônios percorridos antes da camada atual (K ajustável 0..64 ao vivo)
-        self.trace_proj = nn.Linear(64, cnn_dim)
+        # Memória dos últimos K neurônios percorridos antes da camada atual (K desbloqueado 0..512 ao vivo)
+        self.trace_proj = nn.Linear(512, cnn_dim)
         nn.init.zeros_(self.trace_proj.weight)
         nn.init.zeros_(self.trace_proj.bias)
-        # Memória das últimas A ações escolhidas (A ajustável 0..32 ao vivo)
-        self.act_hist_proj = nn.Linear(32, cnn_dim)
+        # Memória das últimas A ações escolhidas (A desbloqueado 0..256 ao vivo)
+        self.act_hist_proj = nn.Linear(256, cnn_dim)
         nn.init.zeros_(self.act_hist_proj.weight)
         nn.init.zeros_(self.act_hist_proj.bias)
         # Computação condicional: a própria IA escolhe o limiar de disparo (budget) por camada em cada passo
@@ -311,7 +311,7 @@ class FireRedPolicy(nn.Module):
             nfb.bias[:co].copy_(self.feedback_proj.bias[:co])
             self.feedback_proj = nfb
         if self.trace_proj.out_features != out_d:
-            ntp = nn.Linear(64, out_d, device=dev)
+            ntp = nn.Linear(512, out_d, device=dev)
             nn.init.zeros_(ntp.weight)
             nn.init.zeros_(ntp.bias)
             co = min(out_d, self.trace_proj.out_features)
@@ -319,7 +319,7 @@ class FireRedPolicy(nn.Module):
             ntp.bias[:co].copy_(self.trace_proj.bias[:co])
             self.trace_proj = ntp
         if self.act_hist_proj.out_features != out_d:
-            nap = nn.Linear(32, out_d, device=dev)
+            nap = nn.Linear(256, out_d, device=dev)
             nn.init.zeros_(nap.weight)
             nn.init.zeros_(nap.bias)
             co = min(out_d, self.act_hist_proj.out_features)
@@ -508,10 +508,10 @@ class FireRedPolicy(nn.Module):
         if not all(self.sensor_toggles.values()):
             state = state * self.state_mask.to(state.device)
         c_base = self.cnn_fc(self.cnn(frames))
-        ahk = max(0, min(32, int(self.action_hist_k)))
+        ahk = max(0, min(256, int(self.action_hist_k)))
         if act_hist is not None and ahk > 0:
             ah = act_hist.to(frames.device)
-            if ahk < 32:
+            if ahk < 256:
                 ah = ah.clone()
                 ah[:, ahk:] = 0.0
             c_base = torch.relu(c_base + 0.25 * torch.tanh(self.act_hist_proj(ah)))
@@ -521,8 +521,8 @@ class FireRedPolicy(nn.Module):
         last_h = None
         feats = [c, state]
         layer_active_counts = []
-        tk = max(0, min(64, int(self.trace_k)))
-        trace_vec = torch.zeros((frames.shape[0], 64), device=frames.device, dtype=torch.float32)
+        tk = max(0, min(512, int(self.trace_k)))
+        trace_vec = torch.zeros((frames.shape[0], 512), device=frames.device, dtype=torch.float32)
         for cyc in range(cycles):
             if cyc > 0 and last_h is not None:
                 # Última camada chama a primeira e realimenta todas as camadas + trilha dos últimos K neurônios!
@@ -549,7 +549,7 @@ class FireRedPolicy(nn.Module):
                 if tk > 0:
                     kk = min(tk, h.shape[1])
                     top_idx = torch.topk(h.detach(), k=kk, dim=-1).indices.float() / max(1.0, float(h.shape[1]))
-                    trace_vec = torch.zeros((h.shape[0], 64), device=h.device, dtype=torch.float32)
+                    trace_vec = torch.zeros((h.shape[0], 512), device=h.device, dtype=torch.float32)
                     trace_vec[:, :kk] = top_idx
                 fired = (h > 0.05).float().sum(dim=-1)
                 if idx >= len(layer_active_counts):

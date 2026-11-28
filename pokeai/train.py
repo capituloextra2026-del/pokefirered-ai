@@ -201,8 +201,8 @@ def main():
     dash = DashboardState()
     dash.max_steps = int(saved_blob.get("max_steps", stage_cfg["max_steps"])) if saved_blob else stage_cfg["max_steps"]
     dash.thought_cycles = max(1, min(4, int(saved_blob.get("thought_cycles", 2)))) if saved_blob else 2
-    dash.trace_k = max(0, min(64, int(saved_blob.get("trace_k", 20)))) if saved_blob else 20
-    dash.action_hist_k = max(0, min(32, int(saved_blob.get("action_hist_k", 16)))) if saved_blob else 16
+    dash.trace_k = max(0, min(512, int(saved_blob.get("trace_k", 20)))) if saved_blob else 20
+    dash.action_hist_k = max(0, min(256, int(saved_blob.get("action_hist_k", 16)))) if saved_blob else 16
     policy.thought_cycles = dash.thought_cycles
     policy.trace_k = dash.trace_k
     policy.action_hist_k = dash.action_hist_k

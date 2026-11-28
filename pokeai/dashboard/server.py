@@ -155,10 +155,10 @@ def start_dashboard_server(state: DashboardState, host: str = "127.0.0.1", port:
                         state.thought_cycles = max(1, min(4, int(cmd["thought_cycles"])))
                         cfg_changed = True
                     if "trace_k" in cmd:
-                        state.trace_k = max(0, min(64, int(cmd["trace_k"])))
+                        state.trace_k = max(0, min(512, int(cmd["trace_k"])))
                         cfg_changed = True
                     if "action_hist_k" in cmd:
-                        state.action_hist_k = max(0, min(32, int(cmd["action_hist_k"])))
+                        state.action_hist_k = max(0, min(256, int(cmd["action_hist_k"])))
                         cfg_changed = True
                     if "reward_weights" in cmd and isinstance(cmd["reward_weights"], dict):
                         for k, v in cmd["reward_weights"].items():
