@@ -89,11 +89,14 @@
     <div class="card">
       <h2>
         <span>Rede Neural</span>
-        <span style="display:flex;align-items:center;gap:6px;font-family:Consolas,monospace">
-          <span style="color:var(--cyan)">MLP1:<strong id="nn-h1">256</strong></span>
+        <span style="display:flex;align-items:center;gap:5px;font-family:Consolas,monospace;flex-wrap:wrap">
+          <span style="color:var(--purple)">CNN:<strong id="nn-cnn">128</strong></span>
+          <button onclick="sendCtrl({resize_layer:{layer:'cnn',delta:-32}})" title="Remover 32 neurônios da CNN">−</button>
+          <button onclick="sendCtrl({resize_layer:{layer:'cnn',delta:32}})" title="Adicionar 32 neurônios na CNN">+</button>
+          <span style="color:var(--cyan);margin-left:4px">MLP1:<strong id="nn-h1">256</strong></span>
           <button onclick="sendCtrl({resize_layer:{layer:'mlp1',delta:-32}})" title="Remover 32 neurônios da MLP1">−</button>
           <button onclick="sendCtrl({resize_layer:{layer:'mlp1',delta:32}})" title="Adicionar 32 neurônios na MLP1">+</button>
-          <span style="color:var(--ok);margin-left:6px">MLP2:<strong id="nn-h2">128</strong></span>
+          <span style="color:var(--ok);margin-left:4px">MLP2:<strong id="nn-h2">128</strong></span>
           <button onclick="sendCtrl({resize_layer:{layer:'mlp2',delta:-32}})" title="Remover 32 neurônios da MLP2">−</button>
           <button onclick="sendCtrl({resize_layer:{layer:'mlp2',delta:32}})" title="Adicionar 32 neurônios na MLP2">+</button>
         </span>
@@ -321,6 +324,7 @@ function render(d) {
 
   const probs = (d.activations && d.activations.probs) || [];
   if (d.activations && d.activations.h1_dim) {
+    document.getElementById("nn-cnn").textContent = d.activations.cnn_dim || 128;
     document.getElementById("nn-h1").textContent = d.activations.h1_dim;
     document.getElementById("nn-h2").textContent = d.activations.h2_dim;
   }

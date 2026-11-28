@@ -127,17 +127,18 @@ def main():
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     dev_label = f"CUDA ({torch.cuda.get_device_name(0)})" if device.type == "cuda" else "CPU"
     autosave_path = os.path.join(proj_root, "checkpoints", f"latest_stage{args.stage}.pt")
-    h1_init, h2_init, total_steps = 256, 128, 0
+    cnn_init, h1_init, h2_init, total_steps = 128, 256, 128, 0
     saved_blob = None
     if os.path.isfile(autosave_path):
         try:
             saved_blob = torch.load(autosave_path, map_location="cpu", weights_only=False)
+            cnn_init = int(saved_blob.get("cnn", 128))
             h1_init = int(saved_blob.get("h1", 256))
             h2_init = int(saved_blob.get("h2", 128))
             total_steps = int(saved_blob.get("total_steps", 0))
         except Exception:
             saved_blob = None
-    policy = FireRedPolicy(h1=h1_init, h2=h2_init)
+    policy = FireRedPolicy(cnn_dim=cnn_init, h1=h1_init, h2=h2_init)
     if saved_blob is not None:
         try:
             policy.load_state_dict(saved_blob["state_dict"])
@@ -274,7 +275,7 @@ def main():
 
             # Auto-save atômico dos pesos a cada simulação/atualização PPO
             tmp_pt = autosave_path + ".tmp"
-            torch.save({"state_dict": policy.state_dict(), "h1": policy.h1_dim, "h2": policy.h2_dim, "total_steps": total_steps}, tmp_pt)
+            torch.save({"state_dict": policy.state_dict(), "cnn": policy.cnn_dim, "h1": policy.h1_dim, "h2": policy.h2_dim, "total_steps": total_steps}, tmp_pt)
             os.replace(tmp_pt, autosave_path)
 
             if dash.resize_queue:

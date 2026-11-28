@@ -61,11 +61,12 @@ def _pool_1d(t: torch.Tensor, k: int) -> List[float]:
 
 
 class FireRedPolicy(nn.Module):
-    def __init__(self, frame_stack: int = 4, state_dim: int = STATE_DIM, num_actions: int = NUM_ACTIONS, h1: int = 256, h2: int = 128):
+    def __init__(self, frame_stack: int = 4, state_dim: int = STATE_DIM, num_actions: int = NUM_ACTIONS, cnn_dim: int = 128, h1: int = 256, h2: int = 128):
         super().__init__()
+        self.state_dim = state_dim
+        self.cnn_dim = cnn_dim
         self.h1_dim = h1
         self.h2_dim = h2
-        self.vis_nodes = 16
         self.cnn = nn.Sequential(
             nn.Conv2d(frame_stack, 16, kernel_size=8, stride=4),
             nn.ReLU(),
@@ -78,8 +79,8 @@ class FireRedPolicy(nn.Module):
         with torch.no_grad():
             dummy = torch.zeros(1, frame_stack, 80, 120)
             cnn_out = self.cnn(dummy).shape[1]
-        self.cnn_fc = nn.Sequential(nn.Linear(cnn_out, 128), nn.ReLU())
-        self.fc1 = nn.Linear(128 + state_dim, h1)
+        self.cnn_fc = nn.Sequential(nn.Linear(cnn_out, cnn_dim), nn.ReLU())
+        self.fc1 = nn.Linear(cnn_dim + state_dim, h1)
         self.fc2 = nn.Linear(h1, h2)
         self.actor = nn.Linear(h2, num_actions)
         self.critic = nn.Linear(h2, 1)
@@ -88,8 +89,31 @@ class FireRedPolicy(nn.Module):
     def resize_hidden(self, layer: str, delta: int) -> Tuple[int, int]:
         """Adiciona ou remove neurônios modularmente em MLP1 ou MLP2 preservando os pesos mais importantes."""
         dev = self.fc1.weight.device
-        old_h1, old_h2 = self.fc1.out_features, self.fc2.out_features
-        if layer == "mlp1":
+        old_c, old_h1, old_h2 = self.cnn_fc[0].out_features, self.fc1.out_features, self.fc2.out_features
+        if layer == "cnn":
+            new_c = max(32, min(512, old_c + delta))
+            if new_c == old_c:
+                return old_h1, old_h2
+            nc = nn.Linear(self.cnn_fc[0].in_features, new_c, device=dev)
+            nfc1 = nn.Linear(new_c + self.state_dim, old_h1, device=dev)
+            if new_c > old_c:
+                nc.weight[:old_c].copy_(self.cnn_fc[0].weight)
+                nc.bias[:old_c].copy_(self.cnn_fc[0].bias)
+                nc.weight[old_c:].mul_(0.05)
+                nc.bias[old_c:].zero_()
+                nfc1.weight[:, :old_c].copy_(self.fc1.weight[:, :old_c])
+                nfc1.weight[:, old_c:new_c].zero_()
+            else:
+                keep = torch.topk(self.cnn_fc[0].weight.abs().sum(dim=1), new_c, largest=True).indices.sort().values
+                nc.weight.copy_(self.cnn_fc[0].weight[keep])
+                nc.bias.copy_(self.cnn_fc[0].bias[keep])
+                nfc1.weight[:, :new_c].copy_(self.fc1.weight[:, keep])
+            nfc1.weight[:, new_c:].copy_(self.fc1.weight[:, old_c:])
+            nfc1.bias.copy_(self.fc1.bias)
+            self.cnn_fc = nn.Sequential(nc, nn.ReLU())
+            self.fc1 = nfc1
+            self.cnn_dim = new_c
+        elif layer == "mlp1":
             new_h1 = max(32, min(1024, old_h1 + delta))
             if new_h1 == old_h1:
                 return old_h1, old_h2
@@ -156,15 +180,17 @@ class FireRedPolicy(nn.Module):
         if capture:
             probs = torch.softmax(logits[0], dim=-1).detach().cpu().tolist()
             st12 = [round(float(x), 3) for x in state[0][:12].detach().cpu().tolist()]
+            vis_c = max(6, min(32, self.cnn_dim // 10))
             vis_h1 = max(6, min(32, self.h1_dim // 16))
             vis_h2 = max(6, min(32, self.h2_dim // 10))
             acts = {
                 "input_state": st12,
-                "cnn": _pool_1d(c[0], 16),
+                "cnn": _pool_1d(c[0], vis_c),
                 "mlp1": _pool_1d(h1[0], vis_h1),
                 "mlp2": _pool_1d(h2[0], vis_h2),
                 "probs": [round(float(p), 4) for p in probs],
                 "value": round(float(value[0].item()), 4),
+                "cnn_dim": self.cnn_dim,
                 "h1_dim": self.h1_dim,
                 "h2_dim": self.h2_dim,
             }
