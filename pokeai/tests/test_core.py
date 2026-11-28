@@ -1,4 +1,4 @@
-"""Testes unitários do protocolo, recompensas, GAE e PPO."""
+"""Testes unitários do protocolo, recompensas anti-exploit, GAE e PPO."""
 import numpy as np
 import torch
 
@@ -7,26 +7,49 @@ from pokeai.ppo import PPOTrainer, compute_gae
 from pokeai.rewards import MAP_BEDROOM_2F, MAP_HOUSE_1F, MAP_PALLET, RewardTracker
 
 
-def _fake_obs(mg=4, mn=1, x=3, y=3, party_count=0, level=0, badges=0):
-    party = [{"species": 4, "level": level, "hp": 20, "max_hp": 20, "exp": 0}] if party_count else []
+def _fake_obs(mg=4, mn=1, x=3, y=3, party_count=0, level=0, hp=20, max_hp=20, exp=0, badges=0,
+              dialog=0, in_battle=0, enemy_hp=0, enemy_max_hp=0, money=3000, flags=0):
+    party = [{"species": 4, "level": level, "hp": hp, "max_hp": max_hp, "exp": exp}] if party_count else []
     return {
         "frame": 1, "map_group": mg, "map_num": mn, "x": x, "y": y, "facing": 0,
-        "in_battle": 0, "dialog_active": 0, "menu_state": 0, "player_free": 1,
-        "badges": badges, "money": 3000, "party_count": party_count, "party": party,
-        "enemy_species": 0, "enemy_level": 0, "enemy_hp": 0, "enemy_max_hp": 0,
-        "flags_bitmap": 0, "screen_gray": np.zeros((80, 120), dtype=np.uint8),
+        "in_battle": in_battle, "dialog_active": dialog, "menu_state": 0, "player_free": 1,
+        "badges": badges, "money": money, "party_count": party_count, "party": party,
+        "enemy_species": 19 if in_battle else 0, "enemy_level": 3 if in_battle else 0,
+        "enemy_hp": enemy_hp, "enemy_max_hp": enemy_max_hp,
+        "flags_bitmap": flags, "screen_gray": np.zeros((80, 120), dtype=np.uint8),
     }
 
 
-def test_rewards_stage1_milestones():
+def test_rewards_stage1_milestones_and_anti_exploit():
     tr = RewardTracker(stage=1)
     tr.reset(_fake_obs(*MAP_BEDROOM_2F, 3, 3))
-    r1, p1, g1 = tr.compute(_fake_obs(*MAP_BEDROOM_2F, 4, 3))
-    assert p1["explore"] > 0 and not g1
-    r2, p2, g2 = tr.compute(_fake_obs(*MAP_HOUSE_1F, 2, 2))
+    # Aproximar da escada (10,2) pontua waypoint; voltar NÃO pontua de novo
+    _, p1, _ = tr.compute(_fake_obs(*MAP_BEDROOM_2F, 5, 3))
+    assert p1["waypoint"] > 0
+    _, p_back, _ = tr.compute(_fake_obs(*MAP_BEDROOM_2F, 3, 3))
+    assert p_back["waypoint"] == 0.0
+    _, p_again, _ = tr.compute(_fake_obs(*MAP_BEDROOM_2F, 5, 3))
+    assert p_again["waypoint"] == 0.0  # anti-farm garantido!
+
+    # Diálogo pontua 1x no mesmo tile
+    _, pd1, _ = tr.compute(_fake_obs(*MAP_BEDROOM_2F, 5, 3, dialog=1))
+    assert pd1["dialog"] == 0.40
+    tr.compute(_fake_obs(*MAP_BEDROOM_2F, 5, 3, dialog=0))
+    _, pd2, _ = tr.compute(_fake_obs(*MAP_BEDROOM_2F, 5, 3, dialog=1))
+    assert pd2["dialog"] == 0.0
+
+    # Marcos de mapa
+    _, p2, g2 = tr.compute(_fake_obs(*MAP_HOUSE_1F, 2, 2))
     assert p2["milestone"] == 5.0 and not g2
-    r3, p3, g3 = tr.compute(_fake_obs(*MAP_PALLET, 6, 8))
+    _, p3, g3 = tr.compute(_fake_obs(*MAP_PALLET, 6, 8))
     assert p3["milestone"] == 10.0 and not g3
+
+    # Combate: dano + KO + EXP + Pokédex
+    tr.compute(_fake_obs(*MAP_PALLET, 6, 8, party_count=1, level=5, hp=20, max_hp=20, in_battle=1, enemy_hp=10, enemy_max_hp=10))
+    _, pko, _ = tr.compute(_fake_obs(*MAP_PALLET, 6, 8, party_count=1, level=5, hp=20, max_hp=20, exp=50, in_battle=1, enemy_hp=0, enemy_max_hp=10, flags=(1 << 1)))
+    assert pko["battle"] >= 6.5  # 2.5 dano + 4.0 KO
+    assert pko["exp_lvl"] > 0
+    assert pko["story"] == 20.0
 
 
 def test_gae_reference():

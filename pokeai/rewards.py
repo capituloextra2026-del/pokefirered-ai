@@ -1,6 +1,6 @@
-"""Definição do currículo em estágios e cálculo de recompensas estruturadas."""
+"""Definição do currículo em estágios e cálculo de recompensas estruturadas (anti-exploit)."""
 from dataclasses import dataclass, field
-from typing import Dict, Set, Tuple
+from typing import Dict, List, Set, Tuple
 
 # Mapas principais de Kanto (map_group, map_num) em FireRed
 MAP_BEDROOM_2F = (4, 1)
@@ -25,6 +25,17 @@ MAP_NAMES: Dict[Tuple[int, int], str] = {
     MAP_VIRIDIAN_FOREST: "Floresta de Viridian",
     MAP_PEWTER: "Cidade de Pewter",
     MAP_PEWTER_GYM: "Ginásio de Pewter",
+}
+
+# Pontos de saída/alvo por mapa para shaping de distância (high-water mark, impossível de farmar)
+MAP_WAYPOINTS: Dict[Tuple[int, int], Tuple[int, int]] = {
+    MAP_BEDROOM_2F: (10, 2),  # Escada para o 1º andar
+    MAP_HOUSE_1F: (4, 8),     # Tapete da porta para Pallet
+    MAP_PALLET: (12, 0),      # Saída norte para Rota 1
+    MAP_ROUTE_1: (12, 0),     # Saída norte para Viridian
+    MAP_VIRIDIAN: (19, 0),    # Saída norte para Rota 2
+    MAP_ROUTE_2: (6, 0),      # Entrada da Floresta de Viridian
+    MAP_PEWTER: (16, 17),     # Porta do Ginásio de Pewter
 }
 
 STAGES = {
@@ -84,40 +95,78 @@ def map_label(group: int, num: int) -> str:
     return MAP_NAMES.get((group, num), f"Mapa {group}.{num}")
 
 
+def _party_hp_ratio(obs: dict) -> float:
+    tot_max = sum(p["max_hp"] for p in obs["party"])
+    if tot_max <= 0:
+        return 1.0
+    return sum(p["hp"] for p in obs["party"]) / float(tot_max)
+
+
+def _party_alive(obs: dict) -> int:
+    return sum(1 for p in obs["party"] if p["hp"] > 0)
+
+
 @dataclass
 class RewardTracker:
     stage: int = 1
     visited_tiles: Set[Tuple[int, int, int, int]] = field(default_factory=set)
     visited_maps: Set[Tuple[int, int]] = field(default_factory=set)
+    talked_tiles: Set[Tuple[int, int, int, int]] = field(default_factory=set)
     triggered_milestones: Set[str] = field(default_factory=set)
+    best_dist_by_map: Dict[Tuple[int, int], int] = field(default_factory=dict)
+    recent_pos: List[Tuple[int, int, int, int]] = field(default_factory=list)
     max_level_sum: int = 0
+    max_exp_sum: int = 0
     max_badges: int = 0
     max_party_count: int = 0
+    max_money: int = 0
+    seen_flags: int = 0
     last_pos: Tuple[int, int, int, int] = (-1, -1, -1, -1)
     stuck_steps: int = 0
+    last_dialog: int = 0
     last_enemy_hp: int = 0
+    last_hp_ratio: float = 1.0
+    last_alive: int = 0
 
     def reset(self, obs: dict) -> None:
         self.visited_tiles.clear()
         self.visited_maps.clear()
+        self.talked_tiles.clear()
         self.triggered_milestones.clear()
+        self.best_dist_by_map.clear()
+        self.recent_pos.clear()
+        cur_map = (obs["map_group"], obs["map_num"])
         pos = (obs["map_group"], obs["map_num"], obs["x"], obs["y"])
         self.visited_tiles.add(pos)
-        self.visited_maps.add((obs["map_group"], obs["map_num"]))
+        self.visited_maps.add(cur_map)
+        self.recent_pos.append(pos)
+        if cur_map in MAP_WAYPOINTS:
+            wx, wy = MAP_WAYPOINTS[cur_map]
+            self.best_dist_by_map[cur_map] = abs(obs["x"] - wx) + abs(obs["y"] - wy)
         self.last_pos = pos
         self.stuck_steps = 0
+        self.last_dialog = obs["dialog_active"]
         self.max_party_count = obs["party_count"]
         self.max_level_sum = sum(p["level"] for p in obs["party"])
+        self.max_exp_sum = sum(p["exp"] for p in obs["party"])
         self.max_badges = bin(obs["badges"]).count("1")
+        self.max_money = obs["money"]
+        self.seen_flags = obs.get("flags_bitmap", 0)
         self.last_enemy_hp = obs["enemy_hp"]
+        self.last_hp_ratio = _party_hp_ratio(obs)
+        self.last_alive = _party_alive(obs)
 
     def compute(self, obs: dict) -> Tuple[float, Dict[str, float], bool]:
         """Retorna (recompensa_total, breakdown_por_parte, atingiu_meta)."""
         parts = {
             "explore": 0.0,
+            "waypoint": 0.0,
+            "dialog": 0.0,
             "milestone": 0.0,
+            "story": 0.0,
             "battle": 0.0,
-            "level": 0.0,
+            "exp_lvl": 0.0,
+            "hp_heal": 0.0,
             "badge": 0.0,
             "step_pen": -0.01,
             "stuck_pen": 0.0,
@@ -125,6 +174,7 @@ class RewardTracker:
         cur_map = (obs["map_group"], obs["map_num"])
         pos = (obs["map_group"], obs["map_num"], obs["x"], obs["y"])
 
+        # 1. Exploração de tiles e mapas inéditos no episódio
         if pos not in self.visited_tiles:
             self.visited_tiles.add(pos)
             parts["explore"] += 0.25
@@ -132,42 +182,100 @@ class RewardTracker:
             self.visited_maps.add(cur_map)
             parts["explore"] += 2.0
 
+        # 2. Waypoint shaping (high-water mark: só pontua ao bater recorde de proximidade)
+        wp = MAP_WAYPOINTS.get(cur_map)
+        if self.stage == 2 and cur_map == MAP_PALLET:
+            wp = (16, 13)  # Porta do Lab. Carvalho no Estágio 2
+        if wp is not None:
+            dist = abs(obs["x"] - wp[0]) + abs(obs["y"] - wp[1])
+            prev_best = self.best_dist_by_map.get(cur_map)
+            if prev_best is None:
+                self.best_dist_by_map[cur_map] = dist
+            elif dist < prev_best:
+                parts["waypoint"] += 0.35 * (prev_best - dist)
+                self.best_dist_by_map[cur_map] = dist
+
+        # 3. Interação produtiva com NPCs/objetos (1x por posição)
+        if obs["dialog_active"] and not self.last_dialog and pos not in self.talked_tiles:
+            self.talked_tiles.add(pos)
+            parts["dialog"] += 0.40
+        self.last_dialog = obs["dialog_active"]
+
+        # 4. Anti-travamento e anti-oscilação A-B-A-B
+        self.recent_pos.append(pos)
+        if len(self.recent_pos) > 10:
+            self.recent_pos.pop(0)
         if pos == self.last_pos and not obs["in_battle"] and not obs["dialog_active"]:
             self.stuck_steps += 1
             if self.stuck_steps >= 8:
-                parts["stuck_pen"] = -0.05
+                parts["stuck_pen"] -= 0.05
         else:
             self.stuck_steps = 0
             self.last_pos = pos
+            if len(self.recent_pos) == 10 and len(set(self.recent_pos)) <= 2 and not obs["in_battle"]:
+                parts["stuck_pen"] -= 0.04
 
-        # Marcos do estágio
+        # 5. Marcos do estágio
         cfg = STAGES.get(self.stage, STAGES[1])
         for m_name, (m_map, m_rew) in cfg["milestones"].items():
             if cur_map == m_map and m_name not in self.triggered_milestones:
                 self.triggered_milestones.add(m_name)
                 parts["milestone"] += m_rew
 
-        # Ganho de Pokémon (ex.: inicial)
+        # 6. Flags de história (Pokédex, Tênis de Corrida) + dinheiro novo (high-water mark)
+        fb = obs.get("flags_bitmap", 0)
+        new_flags = fb & ~self.seen_flags
+        if new_flags:
+            if new_flags & (1 << 1):  # FLAG_SYS_POKEDEX_GET
+                parts["story"] += 20.0
+            if new_flags & (1 << 2):  # FLAG_SYS_B_DASH
+                parts["story"] += 10.0
+            self.seen_flags |= fb
+        if obs["money"] > self.max_money:
+            parts["story"] += min(5.0, (obs["money"] - self.max_money) * 0.002)
+            self.max_money = obs["money"]
+
+        # 7. Ganho de Pokémon, EXP monotônica e Nível
         if obs["party_count"] > self.max_party_count:
             parts["milestone"] += 15.0 * (obs["party_count"] - self.max_party_count)
             self.max_party_count = obs["party_count"]
 
-        # Ganho de nível
+        exp_sum = sum(p["exp"] for p in obs["party"])
+        if exp_sum > self.max_exp_sum:
+            parts["exp_lvl"] += min(4.0, (exp_sum - self.max_exp_sum) * 0.02)
+            self.max_exp_sum = exp_sum
+
         lvl_sum = sum(p["level"] for p in obs["party"])
         if lvl_sum > self.max_level_sum:
-            parts["level"] += 5.0 * (lvl_sum - self.max_level_sum)
+            parts["exp_lvl"] += 5.0 * (lvl_sum - self.max_level_sum)
             self.max_level_sum = lvl_sum
 
-        # Dano em batalha
+        # 8. Combate: dano líquido + bônus de KO + gestão de HP/cura
         if obs["in_battle"] and obs["enemy_max_hp"] > 0:
             if self.last_enemy_hp > 0 and obs["enemy_hp"] < self.last_enemy_hp:
                 dmg_frac = (self.last_enemy_hp - obs["enemy_hp"]) / float(obs["enemy_max_hp"])
-                parts["battle"] += 2.0 * dmg_frac
+                parts["battle"] += 2.5 * dmg_frac
+                if obs["enemy_hp"] == 0:
+                    parts["battle"] += 4.0  # Nocaute (KO)
             self.last_enemy_hp = obs["enemy_hp"]
         else:
             self.last_enemy_hp = 0
 
-        # Insígnias
+        if obs["party_count"] > 0:
+            hp_ratio = _party_hp_ratio(obs)
+            alive = _party_alive(obs)
+            if hp_ratio < self.last_hp_ratio:
+                parts["hp_heal"] -= 0.8 * (self.last_hp_ratio - hp_ratio)
+            elif hp_ratio > self.last_hp_ratio + 0.25 and self.last_hp_ratio < 0.5:
+                parts["hp_heal"] += 1.5  # Cura útil (não farmável com HP cheio)
+            if alive < self.last_alive:
+                parts["hp_heal"] -= 3.0 * (self.last_alive - alive)
+                if alive == 0:
+                    parts["hp_heal"] -= 10.0  # Derrota total (blackout)
+            self.last_hp_ratio = hp_ratio
+            self.last_alive = alive
+
+        # 9. Insígnias
         badges = bin(obs["badges"]).count("1")
         if badges > self.max_badges:
             parts["badge"] += 50.0 * (badges - self.max_badges)
