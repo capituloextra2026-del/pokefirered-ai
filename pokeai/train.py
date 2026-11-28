@@ -65,11 +65,14 @@ def run_showcase_loop(
                     policy.set_sensor_toggles(dash.sensor_toggles)
                     policy.thought_cycles = dash.thought_cycles
                     action, _, _, acts = policy.act(ft, st, deterministic=dash.deterministic, capture=True)
-                    t_bonus = float(policy.last_thought_score[0].item()) * float(dash.reward_weights.get("thought_micro", 0.002))
+                    ln = policy.last_layer_neurons[0].cpu().numpy()
+                    lmult = float(dash.reward_weights.get("layer_depth_mult", 0.25))
+                    ppn = float(dash.reward_weights.get("pts_per_neuron", 0.00001))
+                    t_bonus = float(sum(ln[i] * (1.0 + lmult * i) for i in range(len(ln)))) * ppn
                 act_i = int(action.item())
                 frames, state, rew, done, info = env.step(act_i, want_rgb=True)
                 rew += t_bonus
-                info["reward_parts"]["thought"] = round(t_bonus, 4)
+                info["reward_parts"]["neuron"] = round(t_bonus, 5)
             except Exception:
                 try:
                     env._start_proc()
@@ -311,16 +314,18 @@ def main():
                 with policy_lock:
                     policy.thought_cycles = dash.thought_cycles
                     act, lp, val, _ = policy.act(ft, st)
-                    t_scores = policy.last_thought_score.cpu().numpy()
+                    ln_batch = policy.last_layer_neurons.cpu().numpy()  # [N, L]
                 act_np = act.cpu().numpy()
                 buf_a[t] = act_np
                 buf_lp[t] = lp.cpu().numpy()
                 buf_v[t] = val.cpu().numpy()
 
                 frames, states, rew, done, infos = vec.step(act_np)
-                w_tm = float(dash.reward_weights.get("thought_micro", 0.002))
-                if w_tm != 0.0:
-                    rew = rew + t_scores * w_tm
+                ppn = float(dash.reward_weights.get("pts_per_neuron", 0.00001))
+                lmult = float(dash.reward_weights.get("layer_depth_mult", 0.25))
+                if ppn != 0.0:
+                    w_layers = np.array([1.0 + lmult * i for i in range(ln_batch.shape[1])], dtype=np.float32)
+                    rew = rew + (ln_batch @ w_layers) * ppn
                 buf_r[t] = rew
                 buf_d[t] = done
                 total_steps += N

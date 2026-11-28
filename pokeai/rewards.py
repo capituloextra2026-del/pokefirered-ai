@@ -185,7 +185,8 @@ DEFAULT_WEIGHTS: Dict[str, float] = {
     "badge_gain": 50.0,
     "step_pen": -0.01,
     "stuck_pen": -0.05,
-    "thought_micro": 0.002,
+    "pts_per_neuron": 0.00001,
+    "layer_depth_mult": 0.25,
 }
 
 

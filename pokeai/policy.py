@@ -469,8 +469,7 @@ class FireRedPolicy(nn.Module):
         mlp_acts = []
         last_h = None
         feats = [c, state]
-        layer_active_acc = torch.zeros(frames.shape[0], device=frames.device, dtype=torch.float32)
-        layer_weight_sum = 0.0
+        layer_active_counts = []
         for cyc in range(cycles):
             if cyc > 0 and last_h is not None:
                 # Última camada chama a primeira e realimenta todas as camadas!
@@ -480,12 +479,16 @@ class FireRedPolicy(nn.Module):
             if cyc == cycles - 1:
                 mlp_acts = []
             for idx, lin in enumerate(self.mlps):
-                h = torch.relu(lin(torch.cat(feats, dim=-1)))
+                raw_h = lin(torch.cat(feats, dim=-1))
+                # Cada neurônio decide se dispara (gate sigmóide próprio * ReLU) e vota direto no Actor/Critic
+                h = torch.relu(raw_h) * torch.sigmoid(raw_h)
                 feats.append(h)
                 last_h = h
-                w_depth = float(idx + 1)
-                layer_active_acc = layer_active_acc + (h > 0.05).float().mean(dim=-1) * w_depth
-                layer_weight_sum += w_depth
+                fired = (h > 0.05).float().sum(dim=-1)
+                if idx >= len(layer_active_counts):
+                    layer_active_counts.append(fired)
+                else:
+                    layer_active_counts[idx] = layer_active_counts[idx] + fired
                 if capture and cyc == cycles - 1:
                     vis_n = max(6, min(28, self.mlp_dims[idx] // 12))
                     mlp_acts.append(_pool_1d(h[0], vis_n))
@@ -493,11 +496,10 @@ class FireRedPolicy(nn.Module):
         logits = self.actor(all_h)
         value = self.critic(all_h).squeeze(-1)
 
-        # Micro-ponto neural: fração de neurônios ativos * profundidade das camadas * ciclos * escala de neurônios
-        depth_mult = 1.0 + 0.15 * (len(self.mlps) - 1) + 0.15 * (cycles - 1)
-        neuron_mult = min(2.0, sum(self.mlp_dims) / 512.0)
-        thought_score = (layer_active_acc / max(1.0, layer_weight_sum)) * depth_mult * neuron_mult
-        self.last_thought_score = thought_score.detach()
+        # Contagem literal de neurônios percorridos por camada (para pontuação modular no treino)
+        self.last_layer_neurons = torch.stack(layer_active_counts, dim=-1).detach()  # [B, num_layers]
+        total_fired = self.last_layer_neurons.sum(dim=-1)
+        self.last_thought_score = total_fired
         acts: Dict = {}
         if capture:
             probs = torch.softmax(logits[0], dim=-1).detach().cpu().tolist()
@@ -512,7 +514,8 @@ class FireRedPolicy(nn.Module):
                 "cnn_dim": self.cnn_dim,
                 "mlp_dims": list(self.mlp_dims),
                 "thought_cycles": cycles,
-                "thought_score": round(float(thought_score[0].item()), 4),
+                "neurons_fired": int(total_fired[0].item()),
+                "neurons_total": int(sum(self.mlp_dims) * cycles),
             }
         return logits, value, acts
 
