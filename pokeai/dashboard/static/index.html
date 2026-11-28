@@ -107,6 +107,7 @@
       <div class="row"><span>Mapa</span><strong id="g-map">—</strong></div>
       <div class="row"><span>Posição (X, Y)</span><strong id="g-pos">0, 0</strong></div>
       <div class="row"><span>Tiles 4 Dir.</span><strong id="g-adj" style="font-family:Consolas,monospace;font-size:11px;color:var(--cyan)">—</strong></div>
+      <div class="row"><span>Visão no Mapa</span><span id="g-ents" class="chips" style="justify-content:flex-end">—</span></div>
       <div class="row"><span>Insígnias</span><strong id="g-badges">0</strong></div>
       <div class="row"><span>Dinheiro</span><strong id="g-money">₽0</strong></div>
       <h2 style="margin-top:10px"><span>Equipe Pokémon (XP & Nível)</span><span id="g-dex" style="color:var(--warn)">0 vistos | 0 capt.</span></h2>
@@ -385,6 +386,14 @@ function render(d) {
   document.getElementById("g-pos").textContent = `${g.x ?? 0}, ${g.y ?? 0}`;
   const adj = g.adj_names || ["—","—","—","—"];
   document.getElementById("g-adj").textContent = `↑${adj[0]} ↓${adj[1]} ←${adj[2]} →${adj[3]}`;
+  const ents = d.entities || [];
+  document.getElementById("g-ents").innerHTML = ents.length
+    ? ents.map(e => {
+        const lbl = e.kind === 3 ? "Porta" : e.kind === 2 ? "Item" : "NPC";
+        const col = e.kind === 3 ? "var(--ok)" : e.kind === 2 ? "var(--purple)" : "var(--warn)";
+        return `<span class="chip" style="color:${col};border-color:${col}">${lbl}(${e.x},${e.y})</span>`;
+      }).join("")
+    : "—";
   document.getElementById("g-badges").textContent = g.badges ?? 0;
   document.getElementById("g-money").textContent = `₽${g.money ?? 0}`;
   document.getElementById("st-battle").textContent = g.in_battle ? "EM BATALHA" : "Overworld";
