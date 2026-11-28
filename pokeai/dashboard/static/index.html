@@ -6,43 +6,53 @@
 <title>Pokémon FireRed AI — Painel em Tempo Real</title>
 <style>
   :root {
-    --bg: #0b1020; --card: #121a2f; --border: #23304f;
-    --fg: #e6edf7; --muted: #8da0c2; --accent: #ef4444;
-    --ok: #22c55e; --warn: #f59e0b; --cyan: #38bdf8;
+    --bg: #070b14; --card: #0f172a; --card2: #111c33; --border: #1e293b;
+    --fg: #f1f5f9; --muted: #94a3b8; --accent: #ef4444;
+    --ok: #22c55e; --warn: #f59e0b; --cyan: #38bdf8; --purple: #a78bfa;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { background: var(--bg); color: var(--fg); font-family: "Segoe UI", system-ui, sans-serif; font-size: 13px; padding: 10px; }
-  .topbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
-    background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 8px 14px; margin-bottom: 10px; }
-  .topbar .title { font-weight: 700; font-size: 15px; display: flex; align-items: center; gap: 8px; }
-  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 8px var(--ok); }
-  .stats { display: flex; gap: 16px; font-family: Consolas, monospace; color: var(--muted); }
+  body { background: radial-gradient(circle at 20% 0%, #0f1b38 0%, var(--bg) 55%);
+    color: var(--fg); font-family: "Segoe UI", system-ui, -apple-system, sans-serif; font-size: 13px; padding: 12px; }
+  .topbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+    background: linear-gradient(90deg, #111c33, #0f172a); border: 1px solid #263554;
+    border-radius: 10px; padding: 10px 16px; margin-bottom: 12px; box-shadow: 0 4px 20px rgba(0,0,0,0.35); }
+  .topbar .title { font-weight: 700; font-size: 15px; display: flex; align-items: center; gap: 10px; letter-spacing: 0.2px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 10px var(--ok); animation: pulse 1.6s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.45} }
+  .stats { display: flex; flex-wrap: wrap; gap: 16px; font-family: Consolas, monospace; color: var(--muted); font-size: 12.5px; }
   .stats strong { color: var(--fg); }
-  .btns { display: flex; gap: 8px; }
-  button { background: #1e293b; color: var(--fg); border: 1px solid var(--border); border-radius: 6px;
-    padding: 5px 10px; cursor: pointer; font-weight: 600; font-size: 12px; }
-  button:hover { border-color: var(--cyan); }
-  button.primary { background: var(--accent); border-color: var(--accent); }
-  .grid3 { display: grid; grid-template-columns: 380px 1fr 290px; gap: 10px; margin-bottom: 10px; }
-  .grid3b { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; margin-bottom: 10px; }
-  @media (max-width: 1100px) { .grid3, .grid3b { grid-template-columns: 1fr; } }
-  .card { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 10px; }
-  .card h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.6px; color: var(--muted);
-    margin-bottom: 8px; display: flex; justify-content: space-between; }
+  .btns { display: flex; align-items: center; gap: 8px; }
+  button { background: #1e293b; color: var(--fg); border: 1px solid #334155; border-radius: 6px;
+    padding: 5px 11px; cursor: pointer; font-weight: 600; font-size: 12px; transition: all 0.15s; }
+  button:hover { border-color: var(--cyan); background: #263550; }
+  button.primary { background: linear-gradient(135deg, #ef4444, #dc2626); border-color: #ef4444; }
+  button.primary:hover { filter: brightness(1.1); }
+  .grid3 { display: grid; grid-template-columns: 370px 1fr 310px; gap: 12px; margin-bottom: 12px; }
+  .grid3b { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; margin-bottom: 12px; }
+  @media (max-width: 1180px) { .grid3, .grid3b { grid-template-columns: 1fr; } }
+  .card { background: linear-gradient(180deg, var(--card2), var(--card)); border: 1px solid var(--border);
+    border-radius: 10px; padding: 12px; box-shadow: 0 4px 16px rgba(0,0,0,0.28); }
+  .card h2 { font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.8px; color: var(--muted);
+    margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; }
   #screen { width: 100%; aspect-ratio: 3/2; image-rendering: pixelated; background: #000;
-    border-radius: 6px; border: 1px solid var(--border); display: block; }
-  .pill { display: inline-block; padding: 2px 8px; border-radius: 99px; font-family: Consolas, monospace;
-    font-size: 12px; font-weight: 700; background: #1e293b; color: var(--cyan); }
-  .row { display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px solid #1b2540; }
-  .bar-wrap { display: flex; align-items: center; gap: 6px; margin: 2px 0; font-family: Consolas, monospace; font-size: 11px; }
-  .bar-bg { flex: 1; height: 8px; background: #1b2540; border-radius: 4px; overflow: hidden; }
-  .bar-fill { height: 100%; background: var(--cyan); transition: width 0.08s linear; }
-  canvas.chart { width: 100%; height: 145px; display: block; background: #0d1426; border-radius: 6px; }
-  canvas#nn { width: 100%; height: 225px; display: block; background: #0d1426; border-radius: 6px; margin-bottom: 8px; }
+    border-radius: 8px; border: 2px solid #263554; display: block; box-shadow: 0 0 18px rgba(56,189,248,0.12); }
+  .pill { display: inline-block; padding: 2px 10px; border-radius: 99px; font-family: Consolas, monospace;
+    font-size: 12px; font-weight: 700; background: rgba(56,189,248,0.15); color: var(--cyan); border: 1px solid rgba(56,189,248,0.35); }
+  .row { display: flex; justify-content: space-between; align-items: center; padding: 4px 0; border-bottom: 1px solid rgba(30,41,59,0.7); }
+  .bar-wrap { display: flex; align-items: center; gap: 8px; margin: 3px 0; font-family: Consolas, monospace; font-size: 11.5px; }
+  .bar-bg { flex: 1; height: 9px; background: #0b1222; border-radius: 99px; overflow: hidden; border: 1px solid #1e293b; }
+  .bar-fill { height: 100%; background: linear-gradient(90deg, #0284c7, #38bdf8); transition: width 0.08s linear; border-radius: 99px; }
+  canvas.chart { width: 100%; height: 155px; display: block; background: #080e1c; border-radius: 8px; border: 1px solid #1e293b; }
+  canvas#nn { width: 100%; height: 245px; display: block; background: #080e1c; border-radius: 8px; border: 1px solid #1e293b; margin-bottom: 10px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 4px; font-family: Consolas, monospace; font-size: 11px; }
+  .chip { padding: 2px 6px; border-radius: 5px; background: #0b1222; border: 1px solid #1e293b; color: var(--muted); }
+  .chip.pos { color: var(--ok); border-color: rgba(34,197,94,0.35); background: rgba(34,197,94,0.08); }
+  .chip.neg { color: #f87171; border-color: rgba(248,113,113,0.35); background: rgba(248,113,113,0.08); }
   table { width: 100%; border-collapse: collapse; font-family: Consolas, monospace; font-size: 12px; }
-  th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid #1b2540; }
-  th { color: var(--muted); }
+  th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid #1b2540; }
+  th { color: var(--muted); font-size: 11px; text-transform: uppercase; }
   tr.best { background: rgba(34,197,94,0.12); }
+  tr:hover { background: rgba(56,189,248,0.08); }
 </style>
 </head>
 <body>
@@ -50,15 +60,15 @@
     <div class="title"><span class="dot" id="dot"></span><span id="stage-name">Pokémon FireRed AI</span></div>
     <div class="stats">
       <span>Passos: <strong id="st-steps">0</strong></span>
-      <span>Vel: <strong id="st-sps">0</strong> pass/s</span>
+      <span>Vel: <strong id="st-sps" style="color:var(--cyan)">0</strong> pass/s</span>
       <span>Tempo: <strong id="st-time">00:00</strong></span>
-      <span>Dispositivo: <strong id="st-dev">CUDA</strong></span>
+      <span>GPU: <strong id="st-dev" style="color:var(--ok)">CUDA</strong></span>
     </div>
     <div class="btns">
-      <label style="display:flex;align-items:center;gap:4px;font-size:12px;color:var(--muted)">
+      <label style="display:flex;align-items:center;gap:5px;font-size:12px;color:var(--muted)">
         Ep:
         <input id="inp-maxsteps" type="number" min="20" max="10000" step="50" value="400"
-          style="width:68px;background:#0d1426;color:var(--fg);border:1px solid var(--border);border-radius:5px;padding:3px 6px;font-family:Consolas,monospace" />
+          style="width:68px;background:#080e1c;color:var(--fg);border:1px solid #334155;border-radius:6px;padding:4px 6px;font-family:Consolas,monospace" />
         <button onclick="applyMaxSteps()" title="150 passos ≈ 1 min de jogo">Aplicar</button>
       </label>
       <button id="btn-pause" onclick="togglePause()">Pausar</button>
@@ -71,19 +81,19 @@
     <div class="card">
       <h2><span>Melhor Agente (Ao Vivo)</span><span class="pill" id="act-pill">NADA</span></h2>
       <img id="screen" alt="Tela do jogo ao vivo" />
-      <div class="row" style="margin-top:8px"><span>Recompensa do passo</span><strong id="st-rew">0.00</strong></div>
-      <div class="row"><span>Retorno do episódio</span><strong id="st-ep">0.00</strong></div>
-      <div class="row"><span>Valor estimado V(s)</span><strong id="st-val">0.00</strong></div>
+      <div class="row" style="margin-top:10px"><span>Recompensa do passo</span><strong id="st-rew">0.00</strong></div>
+      <div class="row"><span>Retorno do episódio</span><strong id="st-ep" style="color:var(--ok)">0.00</strong></div>
+      <div class="row"><span>Valor estimado V(s)</span><strong id="st-val" style="color:var(--cyan)">0.00</strong></div>
     </div>
 
     <div class="card">
-      <h2><span>Rede Neural (Ativações Reais)</span><span style="color:var(--cyan)">Estado → CNN → MLP → Ações</span></h2>
-      <canvas id="nn" width="520" height="225"></canvas>
+      <h2><span>Rede Neural (Ativações Reais)</span><span style="color:var(--cyan)">Estado → CNN → MLP1 → MLP2 → Ações</span></h2>
+      <canvas id="nn"></canvas>
       <div id="prob-bars"></div>
     </div>
 
     <div class="card">
-      <h2><span>Estado do Jogo (RAM Direta)</span><span id="st-battle">Overworld</span></h2>
+      <h2><span>Estado do Jogo (RAM Direta)</span><span class="pill" id="st-battle">Overworld</span></h2>
       <div class="row"><span>Mapa</span><strong id="g-map">—</strong></div>
       <div class="row"><span>Posição (X, Y)</span><strong id="g-pos">0, 0</strong></div>
       <div class="row"><span>Insígnias</span><strong id="g-badges">0</strong></div>
@@ -91,20 +101,20 @@
       <h2 style="margin-top:10px"><span>Equipe Pokémon (XP & Nível)</span><span id="g-dex" style="color:var(--warn)">0 vistos | 0 capt.</span></h2>
       <div id="g-party" style="color:var(--muted)">Nenhum Pokémon ainda</div>
       <h2 style="margin-top:10px"><span>Recompensa por Parte</span></h2>
-      <div id="g-parts" style="font-family:Consolas,monospace;font-size:11px;color:var(--muted)">—</div>
+      <div id="g-parts" class="chips">—</div>
       <h2 style="margin-top:10px"><span>Lugares / Mapas Descobertos</span><span id="g-npcs" style="color:var(--ok)">0 NPCs</span></h2>
-      <div id="g-maps" style="font-family:Consolas,monospace;font-size:11px;color:var(--cyan)">—</div>
+      <div id="g-maps" style="font-family:Consolas,monospace;font-size:11.5px;color:var(--cyan)">—</div>
     </div>
   </div>
 
   <div class="grid3b">
-    <div class="card"><h2><span>Retorno Médio por Episódio</span></h2><canvas id="ch-ret" class="chart" width="380" height="145"></canvas></div>
-    <div class="card"><h2><span>Entropia & Perda PPO</span></h2><canvas id="ch-loss" class="chart" width="380" height="145"></canvas></div>
-    <div class="card"><h2><span>Mapa de Exploração (Tiles Visitados)</span></h2><canvas id="ch-map" class="chart" width="380" height="145"></canvas></div>
+    <div class="card"><h2><span>Retorno Médio por Episódio</span><span style="color:var(--ok)">● Retorno</span></h2><canvas id="ch-ret" class="chart"></canvas></div>
+    <div class="card"><h2><span>Entropia & Perda PPO</span><span><span style="color:var(--warn)">● Entropia</span> &nbsp;<span style="color:#f87171">● Perda</span></span></h2><canvas id="ch-loss" class="chart"></canvas></div>
+    <div class="card"><h2><span>Mapa de Exploração (Mapa Atual)</span><span style="color:var(--accent)">■ Agente</span></h2><canvas id="ch-map" class="chart"></canvas></div>
   </div>
 
   <div class="card">
-    <h2><span>Ranking dos Ambientes em Paralelo</span></h2>
+    <h2><span>Ranking dos Ambientes em Paralelo</span><span style="color:var(--muted)">Ordenado por retorno</span></h2>
     <table>
       <thead><tr><th>Env</th><th>Retorno</th><th>Mapa</th><th>Posição</th><th>Tiles</th><th>Passos</th></tr></thead>
       <tbody id="rank-body"></tbody>
@@ -115,6 +125,20 @@
 const ACTIONS = ["NADA","A","B","START","↑","↓","←","→","SELECT"];
 const INPUT_LABELS = ["MapG","MapN","PosX","PosY","Dir","Bat","Dlg","Livre","Insg","Din","Eqp","Mapa"];
 let curPaused = false, curDet = false;
+
+function prepCanvas(id) {
+  const c = document.getElementById(id);
+  const dpr = window.devicePixelRatio || 1;
+  const w = Math.max(100, c.clientWidth), h = Math.max(80, c.clientHeight);
+  if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) {
+    c.width = Math.round(w * dpr);
+    c.height = Math.round(h * dpr);
+  }
+  const ctx = c.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  return { ctx, w, h };
+}
 
 function sendCtrl(obj) {
   fetch("/api/control", { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify(obj) });
@@ -127,8 +151,7 @@ function applyMaxSteps() {
 }
 
 function drawNN(acts) {
-  const c = document.getElementById("nn"), ctx = c.getContext("2d");
-  ctx.clearRect(0, 0, c.width, c.height);
+  const { ctx, w, h } = prepCanvas("nn");
   const layers = [
     { name: "Estado", vals: acts.input_state || [] },
     { name: "CNN", vals: acts.cnn || [] },
@@ -136,84 +159,100 @@ function drawNN(acts) {
     { name: "MLP2", vals: acts.mlp2 || [] },
     { name: "Ações", vals: acts.probs || [] }
   ];
-  const xs = [62, 165, 275, 380, 472];
+  const padL = 62, padR = 68, spanX = w - padL - padR;
+  const xs = [0, 0.25, 0.50, 0.75, 1.0].map(f => padL + f * spanX);
   const coords = layers.map((L, li) => {
     const n = Math.max(1, L.vals.length);
-    const pad = 22, span = c.height - pad * 2;
-    return L.vals.map((v, i) => ({ x: xs[li], y: pad + (n === 1 ? span/2 : (i/(n-1))*span), v }));
+    const padT = 26, padB = 14, spanY = h - padT - padB;
+    return L.vals.map((v, i) => ({ x: xs[li], y: padT + (n === 1 ? spanY/2 : (i/(n-1))*spanY), v }));
   });
-  // Connections (sampled for clean visual)
   for (let li = 0; li < coords.length - 1; li++) {
     const A = coords[li], B = coords[li + 1];
     for (let i = 0; i < A.length; i++) {
       for (let j = 0; j < B.length; j += 2) {
         const s = Math.abs(A[i].v * B[j].v);
-        if (s < 0.08) continue;
-        ctx.strokeStyle = `rgba(56,189,248,${Math.min(0.65, s * 0.7)})`;
-        ctx.lineWidth = 0.8 + s * 1.4;
+        if (s < 0.06) continue;
+        ctx.strokeStyle = `rgba(56,189,248,${Math.min(0.6, s * 0.65)})`;
+        ctx.lineWidth = 0.8 + s * 1.6;
         ctx.beginPath(); ctx.moveTo(A[i].x, A[i].y); ctx.lineTo(B[j].x, B[j].y); ctx.stroke();
       }
     }
   }
-  // Nodes
   coords.forEach((pts, li) => {
-    ctx.fillStyle = "#8da0c2"; ctx.font = "10px Consolas"; ctx.textAlign = "center";
-    ctx.fillText(layers[li].name, xs[li], 12);
+    ctx.fillStyle = "#94a3b8"; ctx.font = "bold 11px Segoe UI, sans-serif"; ctx.textAlign = "center";
+    ctx.fillText(layers[li].name, xs[li], 15);
     pts.forEach((p, i) => {
       const mag = Math.min(1, Math.abs(p.v));
-      ctx.fillStyle = p.v >= 0 ? `rgba(34,197,94,${0.2 + 0.8*mag})` : `rgba(239,68,68,${0.2 + 0.8*mag})`;
-      ctx.beginPath(); ctx.arc(p.x, p.y, 4.5, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = "#1e293b"; ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = p.v >= 0 ? `rgba(34,197,94,${0.25 + 0.75*mag})` : `rgba(239,68,68,${0.25 + 0.75*mag})`;
+      ctx.beginPath(); ctx.arc(p.x, p.y, 5, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = mag > 0.5 ? "#e2e8f0" : "#1e293b"; ctx.lineWidth = 1.2; ctx.stroke();
+      ctx.font = "11px Consolas, monospace";
       if (li === 0 && INPUT_LABELS[i]) {
-        ctx.fillStyle = "#8da0c2"; ctx.textAlign = "right";
-        ctx.fillText(INPUT_LABELS[i], p.x - 8, p.y + 3);
+        ctx.fillStyle = "#94a3b8"; ctx.textAlign = "right";
+        ctx.fillText(INPUT_LABELS[i], p.x - 10, p.y + 4);
       }
       if (li === 4 && ACTIONS[i]) {
-        ctx.fillStyle = "#e6edf7"; ctx.textAlign = "left";
-        ctx.fillText(ACTIONS[i], p.x + 8, p.y + 3);
+        ctx.fillStyle = "#f1f5f9"; ctx.textAlign = "left";
+        ctx.fillText(ACTIONS[i], p.x + 10, p.y + 4);
       }
     });
   });
 }
 
-function drawLineChart(id, seriesList) {
-  const c = document.getElementById(id), ctx = c.getContext("2d");
-  ctx.clearRect(0, 0, c.width, c.height);
+function drawLineChart(id, seriesList, fillFirst) {
+  const { ctx, w, h } = prepCanvas(id);
   const all = seriesList.flatMap(s => s.data);
   if (all.length < 2) {
-    ctx.fillStyle = "#8da0c2"; ctx.font = "11px Consolas";
-    ctx.fillText("Aguardando atualizações PPO...", 14, 72);
+    ctx.fillStyle = "#64748b"; ctx.font = "12px Consolas";
+    ctx.fillText("Aguardando atualizações PPO...", 14, h / 2);
     return;
   }
   let mn = Math.min(...all), mx = Math.max(...all);
   if (mx - mn < 1e-6) { mx += 1; mn -= 1; }
-  const pad = 16;
-  seriesList.forEach(s => {
+  const pad = 20;
+  // Subtle grid
+  ctx.strokeStyle = "rgba(148,163,184,0.1)"; ctx.lineWidth = 1;
+  for (let g = 0; g <= 3; g++) {
+    const gy = pad + (g / 3) * (h - pad * 2);
+    ctx.beginPath(); ctx.moveTo(pad, gy); ctx.lineTo(w - pad, gy); ctx.stroke();
+  }
+  seriesList.forEach((s, si) => {
     if (s.data.length < 2) return;
-    ctx.strokeStyle = s.color; ctx.lineWidth = 2; ctx.beginPath();
+    ctx.strokeStyle = s.color; ctx.lineWidth = 2.2; ctx.beginPath();
     s.data.forEach((v, i) => {
-      const x = pad + (i / (s.data.length - 1)) * (c.width - pad * 2);
-      const y = c.height - pad - ((v - mn) / (mx - mn)) * (c.height - pad * 2);
+      const x = pad + (i / (s.data.length - 1)) * (w - pad * 2);
+      const y = h - pad - ((v - mn) / (mx - mn)) * (h - pad * 2);
       if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
     });
     ctx.stroke();
+    if (fillFirst && si === 0) {
+      ctx.lineTo(w - pad, h - pad); ctx.lineTo(pad, h - pad); ctx.closePath();
+      const grd = ctx.createLinearGradient(0, pad, 0, h - pad);
+      grd.addColorStop(0, "rgba(34,197,94,0.22)"); grd.addColorStop(1, "rgba(34,197,94,0.0)");
+      ctx.fillStyle = grd; ctx.fill();
+    }
   });
-  ctx.fillStyle = "#8da0c2"; ctx.font = "10px Consolas";
-  ctx.fillText(`min ${mn.toFixed(2)}  max ${mx.toFixed(2)}`, 8, 12);
+  ctx.fillStyle = "#94a3b8"; ctx.font = "11px Consolas";
+  ctx.fillText(`min ${mn.toFixed(2)}  |  max ${mx.toFixed(2)}`, 10, 14);
 }
 
 function drawMap(pts) {
-  const c = document.getElementById("ch-map"), ctx = c.getContext("2d");
-  ctx.clearRect(0, 0, c.width, c.height);
+  const { ctx, w, h } = prepCanvas("ch-map");
   if (!pts || pts.length === 0) return;
   const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
   const minX = Math.min(...xs) - 1, maxX = Math.max(...xs) + 1;
   const minY = Math.min(...ys) - 1, maxY = Math.max(...ys) + 1;
+  const cell = Math.max(6, Math.min(16, Math.min((w - 28) / Math.max(1, maxX - minX + 1), (h - 28) / Math.max(1, maxY - minY + 1))));
+  const ox = (w - (maxX - minX + 1) * cell) / 2, oy = (h - (maxY - minY + 1) * cell) / 2;
   pts.forEach((p, i) => {
-    const x = 14 + ((p[0] - minX) / Math.max(1, maxX - minX)) * (c.width - 28);
-    const y = 14 + ((p[1] - minY) / Math.max(1, maxY - minY)) * (c.height - 28);
-    ctx.fillStyle = i === pts.length - 1 ? "#ef4444" : "#38bdf8";
-    ctx.fillRect(x - 3, y - 3, 6, 6);
+    const x = ox + (p[0] - minX) * cell, y = oy + (p[1] - minY) * cell;
+    const isLast = i === pts.length - 1;
+    ctx.fillStyle = isLast ? "#ef4444" : "rgba(56,189,248,0.85)";
+    ctx.fillRect(x, y, cell - 2, cell - 2);
+    if (isLast) {
+      ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 1.5;
+      ctx.strokeRect(x - 1, y - 1, cell, cell);
+    }
   });
 }
 
@@ -248,8 +287,14 @@ function render(d) {
         <div class="bar-bg" style="margin-top:2px;height:5px"><div class="bar-fill" style="width:${p.exp_pct ?? 0}%;background:var(--ok)"></div></div>
       </div>`).join("")
     : "Nenhum Pokémon ainda";
+
   const rp = d.reward_parts || {};
-  document.getElementById("g-parts").textContent = Object.entries(rp).map(([k,v]) => `${k}:${Number(v).toFixed(2)}`).join(" | ") || "—";
+  document.getElementById("g-parts").innerHTML = Object.entries(rp).map(([k, v]) => {
+    const n = Number(v);
+    const cls = n > 0.001 ? "chip pos" : n < -0.001 ? "chip neg" : "chip";
+    return `<span class="${cls}">${k}:${n.toFixed(2)}</span>`;
+  }).join("");
+
   const dm = d.discovered_maps || [];
   document.getElementById("g-npcs").textContent = `${d.npcs_talked ?? 0} NPCs falados`;
   document.getElementById("g-maps").innerHTML = dm.length
@@ -258,13 +303,13 @@ function render(d) {
 
   const probs = (d.activations && d.activations.probs) || [];
   document.getElementById("prob-bars").innerHTML = probs.map((p, i) =>
-    `<div class="bar-wrap"><span style="width:48px">${ACTIONS[i]}</span><div class="bar-bg"><div class="bar-fill" style="width:${(p*100).toFixed(1)}%"></div></div><span style="width:38px;text-align:right">${(p*100).toFixed(0)}%</span></div>`
+    `<div class="bar-wrap"><span style="width:52px">${ACTIONS[i]}</span><div class="bar-bg"><div class="bar-fill" style="width:${(p*100).toFixed(1)}%"></div></div><span style="width:38px;text-align:right">${(p*100).toFixed(0)}%</span></div>`
   ).join("");
   drawNN(d.activations || {});
 
   const h = d.history || {};
-  drawLineChart("ch-ret", [{ color: "#22c55e", data: h.mean_return || [] }]);
-  drawLineChart("ch-loss", [{ color: "#f59e0b", data: h.entropy || [] }, { color: "#ef4444", data: h.pg_loss || [] }]);
+  drawLineChart("ch-ret", [{ color: "#22c55e", data: h.mean_return || [] }], true);
+  drawLineChart("ch-loss", [{ color: "#f59e0b", data: h.entropy || [] }, { color: "#f87171", data: h.pg_loss || [] }], false);
   drawMap(d.explored_points || []);
 
   const rk = d.ranking || [];
