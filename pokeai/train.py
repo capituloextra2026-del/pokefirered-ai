@@ -126,7 +126,24 @@ def main():
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     dev_label = f"CUDA ({torch.cuda.get_device_name(0)})" if device.type == "cuda" else "CPU"
-    policy = FireRedPolicy()
+    autosave_path = os.path.join(proj_root, "checkpoints", f"latest_stage{args.stage}.pt")
+    h1_init, h2_init, total_steps = 256, 128, 0
+    saved_blob = None
+    if os.path.isfile(autosave_path):
+        try:
+            saved_blob = torch.load(autosave_path, map_location="cpu", weights_only=False)
+            h1_init = int(saved_blob.get("h1", 256))
+            h2_init = int(saved_blob.get("h2", 128))
+            total_steps = int(saved_blob.get("total_steps", 0))
+        except Exception:
+            saved_blob = None
+    policy = FireRedPolicy(h1=h1_init, h2=h2_init)
+    if saved_blob is not None:
+        try:
+            policy.load_state_dict(saved_blob["state_dict"])
+            print(f"[pokeai] Pesos retomados de {autosave_path} (MLP1={h1_init}, MLP2={h2_init}, steps={total_steps})")
+        except Exception:
+            total_steps = 0
     trainer = PPOTrainer(policy, device=device)
 
     dash = DashboardState()
@@ -146,7 +163,6 @@ def main():
     vec = VecFireRedEnv(args.envs, args.exe, ckpt_path, stage=args.stage, frameskip=args.frameskip, work_root=os.path.join(run_dir, "envs"))
     frames, states, _ = vec.reset()
     T, N = args.rollout, args.envs
-    total_steps = 0
     t0 = time.time()
     recent_returns = []
     hist_steps, hist_ret, hist_pg, hist_ent = [], [], [], []
@@ -256,6 +272,15 @@ def main():
             with open(metrics_path, "a", encoding="utf-8") as mf:
                 mf.write(json.dumps({"steps": total_steps, "sps": round(sps, 1), "mean_return": round(mean_ret, 3), **stats}) + "\n")
 
+            # Auto-save atômico dos pesos a cada simulação/atualização PPO
+            tmp_pt = autosave_path + ".tmp"
+            torch.save({"state_dict": policy.state_dict(), "h1": policy.h1_dim, "h2": policy.h2_dim, "total_steps": total_steps}, tmp_pt)
+            os.replace(tmp_pt, autosave_path)
+
+            if dash.grow_requested:
+                policy.grow_hidden(64, 32)
+                trainer.optimizer = torch.optim.Adam(policy.parameters(), lr=3e-4, eps=1e-5)
+                dash.grow_requested = False
             if dash.save_requested:
                 torch.save(policy.state_dict(), os.path.join(run_dir, f"policy_{total_steps}.pt"))
                 dash.save_requested = False

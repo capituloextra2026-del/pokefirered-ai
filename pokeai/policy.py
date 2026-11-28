@@ -61,8 +61,11 @@ def _pool_1d(t: torch.Tensor, k: int) -> List[float]:
 
 
 class FireRedPolicy(nn.Module):
-    def __init__(self, frame_stack: int = 4, state_dim: int = STATE_DIM, num_actions: int = NUM_ACTIONS):
+    def __init__(self, frame_stack: int = 4, state_dim: int = STATE_DIM, num_actions: int = NUM_ACTIONS, h1: int = 256, h2: int = 128):
         super().__init__()
+        self.h1_dim = h1
+        self.h2_dim = h2
+        self.vis_nodes = 16
         self.cnn = nn.Sequential(
             nn.Conv2d(frame_stack, 16, kernel_size=8, stride=4),
             nn.ReLU(),
@@ -76,10 +79,47 @@ class FireRedPolicy(nn.Module):
             dummy = torch.zeros(1, frame_stack, 80, 120)
             cnn_out = self.cnn(dummy).shape[1]
         self.cnn_fc = nn.Sequential(nn.Linear(cnn_out, 128), nn.ReLU())
-        self.fc1 = nn.Linear(128 + state_dim, 256)
-        self.fc2 = nn.Linear(256, 128)
-        self.actor = nn.Linear(128, num_actions)
-        self.critic = nn.Linear(128, 1)
+        self.fc1 = nn.Linear(128 + state_dim, h1)
+        self.fc2 = nn.Linear(h1, h2)
+        self.actor = nn.Linear(h2, num_actions)
+        self.critic = nn.Linear(h2, 1)
+
+    @torch.no_grad()
+    def grow_hidden(self, add_h1: int = 64, add_h2: int = 32) -> Tuple[int, int]:
+        """Expande MLP1 e MLP2 preservando 100% dos pesos já aprendidos (Net2Wider)."""
+        dev = self.fc1.weight.device
+        old_h1, old_h2 = self.fc1.out_features, self.fc2.out_features
+        new_h1, new_h2 = min(1024, old_h1 + add_h1), min(512, old_h2 + add_h2)
+        if new_h1 == old_h1 and new_h2 == old_h2:
+            return old_h1, old_h2
+
+        nfc1 = nn.Linear(self.fc1.in_features, new_h1, device=dev)
+        nfc1.weight[:old_h1].copy_(self.fc1.weight)
+        nfc1.bias[:old_h1].copy_(self.fc1.bias)
+        nfc1.weight[old_h1:].mul_(0.05)
+        nfc1.bias[old_h1:].zero_()
+
+        nfc2 = nn.Linear(new_h1, new_h2, device=dev)
+        nfc2.weight[:old_h2, :old_h1].copy_(self.fc2.weight)
+        nfc2.weight[:old_h2, old_h1:].zero_()
+        nfc2.bias[:old_h2].copy_(self.fc2.bias)
+        nfc2.weight[old_h2:].mul_(0.05)
+        nfc2.bias[old_h2:].zero_()
+
+        nact = nn.Linear(new_h2, self.actor.out_features, device=dev)
+        nact.weight[:, :old_h2].copy_(self.actor.weight)
+        nact.weight[:, old_h2:].zero_()
+        nact.bias.copy_(self.actor.bias)
+
+        ncri = nn.Linear(new_h2, 1, device=dev)
+        ncri.weight[:, :old_h2].copy_(self.critic.weight)
+        ncri.weight[:, old_h2:].zero_()
+        ncri.bias.copy_(self.critic.bias)
+
+        self.fc1, self.fc2, self.actor, self.critic = nfc1, nfc2, nact, ncri
+        self.h1_dim, self.h2_dim = new_h1, new_h2
+        self.vis_nodes = min(32, self.vis_nodes + 4)
+        return new_h1, new_h2
 
     def forward(
         self, frames: torch.Tensor, state: torch.Tensor, capture: bool = False
@@ -97,10 +137,12 @@ class FireRedPolicy(nn.Module):
             acts = {
                 "input_state": st12,
                 "cnn": _pool_1d(c[0], 16),
-                "mlp1": _pool_1d(h1[0], 16),
-                "mlp2": _pool_1d(h2[0], 12),
+                "mlp1": _pool_1d(h1[0], self.vis_nodes),
+                "mlp2": _pool_1d(h2[0], max(12, self.vis_nodes - 4)),
                 "probs": [round(float(p), 4) for p in probs],
                 "value": round(float(value[0].item()), 4),
+                "h1_dim": self.h1_dim,
+                "h2_dim": self.h2_dim,
             }
         return logits, value, acts
 
