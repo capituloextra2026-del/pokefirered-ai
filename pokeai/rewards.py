@@ -106,6 +106,35 @@ def _party_alive(obs: dict) -> int:
     return sum(1 for p in obs["party"] if p["hp"] > 0)
 
 
+# Espécies iniciais (e evoluções) usam curva Medium-Slow na Gen 3; padrão usa Medium-Fast (n^3)
+MEDIUM_SLOW_SPECIES = {1, 2, 3, 4, 5, 6, 7, 8, 9, 16, 17, 18, 29, 30, 31, 32, 33, 34, 43, 44, 45, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 74, 75, 76, 92, 93, 94}
+
+
+def exp_for_level(species: int, level: int) -> int:
+    if level <= 1:
+        return 0
+    if species in MEDIUM_SLOW_SPECIES:
+        return max(0, int(1.2 * (level ** 3) - 15 * (level ** 2) + 100 * level - 140))
+    return level ** 3
+
+
+def exp_curve_info(species: int, level: int, exp: int) -> dict:
+    """Retorna XP atual, XP no nível, XP necessário e XP faltando para subir de nível."""
+    cur_base = exp_for_level(species, level)
+    nxt_base = exp_for_level(species, min(100, level + 1))
+    span = max(1, nxt_base - cur_base)
+    in_lvl = max(0, exp - cur_base)
+    missing = max(0, nxt_base - exp)
+    pct = min(100.0, max(0.0, (in_lvl / float(span)) * 100.0))
+    return {
+        "exp": exp,
+        "exp_in_level": in_lvl,
+        "exp_for_next": span,
+        "exp_missing": missing,
+        "exp_pct": round(pct, 1),
+    }
+
+
 @dataclass
 class RewardTracker:
     stage: int = 1
@@ -114,11 +143,15 @@ class RewardTracker:
     global_tile_visits: Dict[Tuple[int, int, int, int], int] = field(default_factory=dict)
     global_map_visits: Dict[Tuple[int, int], int] = field(default_factory=dict)
     global_talked_tiles: Dict[Tuple[int, int, int, int], int] = field(default_factory=dict)
+    global_seen_species: Dict[int, int] = field(default_factory=dict)
+    global_caught_species: Dict[int, int] = field(default_factory=dict)
     talked_tiles: Set[Tuple[int, int, int, int]] = field(default_factory=set)
+    seen_species: Set[int] = field(default_factory=set)
+    caught_species: Set[int] = field(default_factory=set)
     triggered_milestones: Set[str] = field(default_factory=set)
     best_dist_by_map: Dict[Tuple[int, int], int] = field(default_factory=dict)
     recent_pos: List[Tuple[int, int, int, int]] = field(default_factory=list)
-    max_level_sum: int = 0
+    party_levels: List[int] = field(default_factory=list)
     max_exp_sum: int = 0
     max_badges: int = 0
     max_party_count: int = 0
@@ -135,6 +168,8 @@ class RewardTracker:
         self.visited_tiles.clear()
         self.visited_maps.clear()
         self.talked_tiles.clear()
+        self.seen_species.clear()
+        self.caught_species.clear()
         self.triggered_milestones.clear()
         self.best_dist_by_map.clear()
         self.recent_pos.clear()
@@ -150,7 +185,9 @@ class RewardTracker:
         self.stuck_steps = 0
         self.last_dialog = obs["dialog_active"]
         self.max_party_count = obs["party_count"]
-        self.max_level_sum = sum(p["level"] for p in obs["party"])
+        self.party_levels = [p["level"] for p in obs["party"]]
+        for p in obs["party"]:
+            self.caught_species.add(p["species"])
         self.max_exp_sum = sum(p["exp"] for p in obs["party"])
         self.max_badges = bin(obs["badges"]).count("1")
         self.max_money = obs["money"]
@@ -249,20 +286,40 @@ class RewardTracker:
             parts["story"] += min(5.0, (obs["money"] - self.max_money) * 0.002)
             self.max_money = obs["money"]
 
-        # 7. Ganho de Pokémon, EXP monotônica e Nível
+        # 7. Monstros encontrados, capturados, novos capturados, EXP e Level Up progressivo
+        if obs["in_battle"] and obs["enemy_species"] > 0:
+            esp = obs["enemy_species"]
+            if esp not in self.seen_species:
+                self.seen_species.add(esp)
+                gs_cnt = self.global_seen_species.get(esp, 0) + 1
+                self.global_seen_species[esp] = gs_cnt
+                parts["battle"] += 3.0 + (5.0 / (gs_cnt ** 0.5))
+
         if obs["party_count"] > self.max_party_count:
-            parts["milestone"] += 15.0 * (obs["party_count"] - self.max_party_count)
+            parts["milestone"] += 12.0 * (obs["party_count"] - self.max_party_count)
             self.max_party_count = obs["party_count"]
+
+        for p in obs["party"]:
+            sp = p["species"]
+            if sp not in self.caught_species:
+                self.caught_species.add(sp)
+                gc_cnt = self.global_caught_species.get(sp, 0) + 1
+                self.global_caught_species[sp] = gc_cnt
+                parts["milestone"] += 18.0 + (25.0 / (gc_cnt ** 0.5))
 
         exp_sum = sum(p["exp"] for p in obs["party"])
         if exp_sum > self.max_exp_sum:
             parts["exp_lvl"] += min(4.0, (exp_sum - self.max_exp_sum) * 0.02)
             self.max_exp_sum = exp_sum
 
-        lvl_sum = sum(p["level"] for p in obs["party"])
-        if lvl_sum > self.max_level_sum:
-            parts["exp_lvl"] += 5.0 * (lvl_sum - self.max_level_sum)
-            self.max_level_sum = lvl_sum
+        # Peso progressivo por nível de Pokémon: quanto maior o nível atingido, maior o bônus
+        cur_levels = [p["level"] for p in obs["party"]]
+        for i, lv in enumerate(cur_levels):
+            prev_lv = self.party_levels[i] if i < len(self.party_levels) else lv
+            if lv > prev_lv:
+                for reached in range(prev_lv + 1, lv + 1):
+                    parts["exp_lvl"] += 5.0 * (1.0 + 0.15 * reached)
+        self.party_levels = cur_levels
 
         # 8. Combate: dano líquido + bônus de KO + gestão de HP/cura
         if obs["in_battle"] and obs["enemy_max_hp"] > 0:

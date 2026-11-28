@@ -11,7 +11,7 @@ from .dashboard.server import DashboardState, start_dashboard_server
 from .env import FireRedEnv
 from .policy import ACTION_NAMES, FireRedPolicy
 from .ppo import PPOTrainer, compute_gae
-from .rewards import STAGES, map_label
+from .rewards import STAGES, exp_curve_info, map_label
 from .vecenv import VecFireRedEnv
 
 
@@ -65,6 +65,7 @@ def run_showcase_loop(
                 explored.append(pt)
                 if len(explored) > 250:
                     explored.pop(0)
+            party_rich = [{**p, **exp_curve_info(p["species"], p["level"], p["exp"])} for p in obs["party"]]
             dash.update_payload(
                 action_name=ACTION_NAMES[act_i],
                 step_reward=rew,
@@ -79,7 +80,7 @@ def run_showcase_loop(
                     "badges": bin(obs["badges"]).count("1"),
                     "money": obs["money"],
                     "in_battle": obs["in_battle"],
-                    "party": obs["party"],
+                    "party": party_rich,
                 },
             )
             if done:
@@ -216,14 +217,16 @@ def main():
             ranking.sort(key=lambda r: r["ret"], reverse=True)
             best_env = ranking[0]["id"] if ranking else 0
 
-            # Agrega todos os lugares/mapas e NPCs/diálogos únicos descobertos pelos agentes
+            # Agrega lugares/mapas, NPCs, espécies encontradas e capturadas únicos
             discovered = {}
-            all_npcs = set()
+            all_npcs, all_seen, all_caught = set(), set(), set()
             for e in vec.envs:
                 for (mg, mn, _x, _y) in e.tracker.global_tile_visits:
                     lbl = map_label(mg, mn)
                     discovered[lbl] = discovered.get(lbl, 0) + 1
                 all_npcs.update(e.tracker.global_talked_tiles.keys())
+                all_seen.update(e.tracker.global_seen_species.keys())
+                all_caught.update(e.tracker.global_caught_species.keys())
             discovered_list = [{"map": k, "tiles": v} for k, v in sorted(discovered.items(), key=lambda kv: -kv[1])]
 
             dash.update_payload(
@@ -234,6 +237,8 @@ def main():
                 ranking=ranking,
                 discovered_maps=discovered_list,
                 npcs_talked=len(all_npcs),
+                species_seen=len(all_seen),
+                species_caught=len(all_caught),
                 history={"steps": hist_steps[-80:], "mean_return": hist_ret[-80:], "pg_loss": hist_pg[-80:], "entropy": hist_ent[-80:]},
             )
             with open(metrics_path, "a", encoding="utf-8") as mf:

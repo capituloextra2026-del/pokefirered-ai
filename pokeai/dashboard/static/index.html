@@ -82,7 +82,7 @@
       <div class="row"><span>Posição (X, Y)</span><strong id="g-pos">0, 0</strong></div>
       <div class="row"><span>Insígnias</span><strong id="g-badges">0</strong></div>
       <div class="row"><span>Dinheiro</span><strong id="g-money">₽0</strong></div>
-      <h2 style="margin-top:10px"><span>Equipe Pokémon</span></h2>
+      <h2 style="margin-top:10px"><span>Equipe Pokémon (XP & Nível)</span><span id="g-dex" style="color:var(--warn)">0 vistos | 0 capt.</span></h2>
       <div id="g-party" style="color:var(--muted)">Nenhum Pokémon ainda</div>
       <h2 style="margin-top:10px"><span>Recompensa por Parte</span></h2>
       <div id="g-parts" style="font-family:Consolas,monospace;font-size:11px;color:var(--muted)">—</div>
@@ -224,9 +224,14 @@ function render(d) {
   document.getElementById("g-badges").textContent = g.badges ?? 0;
   document.getElementById("g-money").textContent = `₽${g.money ?? 0}`;
   document.getElementById("st-battle").textContent = g.in_battle ? "EM BATALHA" : "Overworld";
+  document.getElementById("g-dex").textContent = `${d.species_seen ?? 0} vistos | ${d.species_caught ?? 0} capt.`;
   const party = g.party || [];
   document.getElementById("g-party").innerHTML = party.length
-    ? party.map(p => `<div class="row"><span>#${p.species} Lv.${p.level}</span><strong>HP ${p.hp}/${p.max_hp}</strong></div>`).join("")
+    ? party.map(p => `<div style="padding:4px 0;border-bottom:1px solid #1b2540">
+        <div style="display:flex;justify-content:space-between"><strong>#${p.species} Lv.${p.level}</strong><span>HP ${p.hp}/${p.max_hp}</span></div>
+        <div style="font-family:Consolas,monospace;font-size:11px;color:var(--muted)">XP: ${p.exp ?? 0} | Faltam: ${p.exp_missing ?? 0} (${p.exp_pct ?? 0}%)</div>
+        <div class="bar-bg" style="margin-top:2px;height:5px"><div class="bar-fill" style="width:${p.exp_pct ?? 0}%;background:var(--ok)"></div></div>
+      </div>`).join("")
     : "Nenhum Pokémon ainda";
   const rp = d.reward_parts || {};
   document.getElementById("g-parts").textContent = Object.entries(rp).map(([k,v]) => `${k}:${Number(v).toFixed(2)}`).join(" | ") || "—";
