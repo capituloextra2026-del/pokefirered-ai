@@ -956,7 +956,8 @@ function render(d) {
   document.getElementById("st-ep").textContent = (d.ep_return || 0).toFixed(2);
   const g0 = d.game || {};
   const epT = document.getElementById("st-eptimer");
-  if (epT) epT.textContent = `${(g0.ep_s ?? 0).toFixed(0)}s / ${(g0.ep_max_s ?? 160).toFixed(0)}s (+${(g0.ep_bonus_s ?? 0).toFixed(0)}s)`;
+  const epMaxTxt = (typeof g0.ep_max_s === "number") ? `${g0.ep_max_s.toFixed(0)}s` : (g0.ep_max_s ?? "160s");
+  if (epT) epT.textContent = `${(g0.ep_s ?? 0).toFixed(0)}s / ${epMaxTxt} (+${(g0.ep_bonus_s ?? 0).toFixed(0)}s)`;
   document.getElementById("st-val").textContent = ((d.activations && d.activations.value) || 0).toFixed(3);
   if (d.frame_b64) document.getElementById("screen").src = "data:image/png;base64," + d.frame_b64;
   renderExtraScreens(d);
