@@ -255,6 +255,7 @@ class FireRedPolicy(nn.Module):
         self.mlp_dims: List[int] = list(mlp_dims) if mlp_dims else [256, 128]
         self.thought_cycles: int = max(1, min(4, int(thought_cycles)))
         self.trace_k: int = 20
+        self.action_hist_k: int = 16
         self.sensor_toggles: Dict[str, bool] = dict(DEFAULT_SENSOR_TOGGLES)
         self.register_buffer("state_mask", torch.ones(state_dim, dtype=torch.float32), persistent=False)
         self._use_local_grid_ch = True
@@ -287,6 +288,10 @@ class FireRedPolicy(nn.Module):
         self.trace_proj = nn.Linear(64, cnn_dim)
         nn.init.zeros_(self.trace_proj.weight)
         nn.init.zeros_(self.trace_proj.bias)
+        # Memória das últimas A ações escolhidas (A ajustável 0..32 ao vivo)
+        self.act_hist_proj = nn.Linear(32, cnn_dim)
+        nn.init.zeros_(self.act_hist_proj.weight)
+        nn.init.zeros_(self.act_hist_proj.bias)
         # Computação condicional: a própria IA escolhe o limiar de disparo (budget) por camada em cada passo
         self.budget_head = nn.Linear(cnn_dim + state_dim, len(self.mlps))
         nn.init.zeros_(self.budget_head.weight)
@@ -313,6 +318,14 @@ class FireRedPolicy(nn.Module):
             ntp.weight[:co, :].copy_(self.trace_proj.weight[:co, :])
             ntp.bias[:co].copy_(self.trace_proj.bias[:co])
             self.trace_proj = ntp
+        if self.act_hist_proj.out_features != out_d:
+            nap = nn.Linear(32, out_d, device=dev)
+            nn.init.zeros_(nap.weight)
+            nn.init.zeros_(nap.bias)
+            co = min(out_d, self.act_hist_proj.out_features)
+            nap.weight[:co, :].copy_(self.act_hist_proj.weight[:co, :])
+            nap.bias[:co].copy_(self.act_hist_proj.bias[:co])
+            self.act_hist_proj = nap
         b_in, b_out = self.cnn_dim + self.state_dim, len(self.mlps)
         if self.budget_head.in_features != b_in or self.budget_head.out_features != b_out:
             nb = nn.Linear(b_in, b_out, device=dev)
@@ -483,7 +496,11 @@ class FireRedPolicy(nn.Module):
         return self.cnn_dim, list(self.mlp_dims)
 
     def forward(
-        self, frames: torch.Tensor, state: torch.Tensor, capture: bool = False
+        self,
+        frames: torch.Tensor,
+        state: torch.Tensor,
+        capture: bool = False,
+        act_hist: Optional[torch.Tensor] = None,
     ) -> Tuple[torch.Tensor, torch.Tensor, Dict]:
         if not self._use_local_grid_ch and frames.shape[1] >= 5:
             frames = frames.clone()
@@ -491,6 +508,13 @@ class FireRedPolicy(nn.Module):
         if not all(self.sensor_toggles.values()):
             state = state * self.state_mask.to(state.device)
         c_base = self.cnn_fc(self.cnn(frames))
+        ahk = max(0, min(32, int(self.action_hist_k)))
+        if act_hist is not None and ahk > 0:
+            ah = act_hist.to(frames.device)
+            if ahk < 32:
+                ah = ah.clone()
+                ah[:, ahk:] = 0.0
+            c_base = torch.relu(c_base + 0.25 * torch.tanh(self.act_hist_proj(ah)))
         c = c_base
         cycles = max(1, min(4, int(self.thought_cycles)))
         mlp_acts = []
@@ -584,6 +608,7 @@ class FireRedPolicy(nn.Module):
                 "mlp_dims": list(self.mlp_dims),
                 "thought_cycles": cycles,
                 "trace_k": tk,
+                "action_hist_k": ahk,
                 "neurons_fired": int(total_fired[0].item()),
                 "neurons_total": int(sum(self.mlp_dims) * cycles),
                 "layer_stats": layer_stats,
@@ -591,8 +616,15 @@ class FireRedPolicy(nn.Module):
         return logits, value, acts
 
     @torch.no_grad()
-    def act(self, frames: torch.Tensor, state: torch.Tensor, deterministic: bool = False, capture: bool = False):
-        logits, value, acts = self.forward(frames, state, capture=capture)
+    def act(
+        self,
+        frames: torch.Tensor,
+        state: torch.Tensor,
+        deterministic: bool = False,
+        capture: bool = False,
+        act_hist: Optional[torch.Tensor] = None,
+    ):
+        logits, value, acts = self.forward(frames, state, capture=capture, act_hist=act_hist)
         dist = Categorical(logits=logits)
         action = torch.argmax(logits, dim=-1) if deterministic else dist.sample()
         log_prob = dist.log_prob(action)

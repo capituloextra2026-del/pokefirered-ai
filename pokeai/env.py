@@ -249,6 +249,7 @@ class FireRedEnv:
         self.ep_return = 0.0
         self.last_obs: Optional[dict] = None
         self.last_action = 0
+        self.action_hist: deque = deque(maxlen=32)
         self.stuck_steps = 0
         self.steps_since_reward = 0
         self._prev_pos = (0, 0, 0, 0)
@@ -322,6 +323,7 @@ class FireRedEnv:
         self.step_count = 0
         self.ep_return = 0.0
         self.last_action = 0
+        self.action_hist.clear()
         self.stuck_steps = 0
         self.steps_since_reward = 0
         self._prev_pos = (obs["map_group"], obs["map_num"], obs["x"], obs["y"])
@@ -339,6 +341,7 @@ class FireRedEnv:
         obs, rgb = self.raw_step(keys, self.frameskip, want_rgb=want_rgb)
         self.step_count += 1
         self.last_action = act_i
+        self.action_hist.append(act_i)
         cur_pos = (obs["map_group"], obs["map_num"], obs["x"], obs["y"])
         self.stuck_steps = (self.stuck_steps + 1) if cur_pos == self._prev_pos else 0
         self._prev_pos = cur_pos
@@ -362,6 +365,15 @@ class FireRedEnv:
             "rgb": rgb,
         }
         return frames_arr, state_vec, float(reward), bool(done), info
+
+    def action_hist_vec(self) -> np.ndarray:
+        """Vetor fixo de 32 floats com as últimas ações (mais recente primeiro, normalizado em (0, 1])."""
+        v = np.zeros(32, dtype=np.float32)
+        for i, a in enumerate(reversed(self.action_hist)):
+            if i >= 32:
+                break
+            v[i] = (float(a) + 1.0) / float(NUM_ACTIONS)
+        return v
 
     def close(self) -> None:
         if self.proc is not None:

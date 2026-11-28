@@ -30,6 +30,7 @@ class DashboardState:
         self.num_envs = 6
         self.thought_cycles = 2
         self.trace_k = 20
+        self.action_hist_k = 16
         self.reward_weights: Dict[str, float] = {}
         self.sensor_toggles: Dict[str, bool] = dict(DEFAULT_SENSOR_TOGGLES)
         self.frame_b64 = ""
@@ -155,6 +156,9 @@ def start_dashboard_server(state: DashboardState, host: str = "127.0.0.1", port:
                         cfg_changed = True
                     if "trace_k" in cmd:
                         state.trace_k = max(0, min(64, int(cmd["trace_k"])))
+                        cfg_changed = True
+                    if "action_hist_k" in cmd:
+                        state.action_hist_k = max(0, min(32, int(cmd["action_hist_k"])))
                         cfg_changed = True
                     if "reward_weights" in cmd and isinstance(cmd["reward_weights"], dict):
                         for k, v in cmd["reward_weights"].items():

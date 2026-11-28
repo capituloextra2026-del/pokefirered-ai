@@ -662,7 +662,8 @@ function render(d) {
   if (d.activations && d.activations.mlp_dims) {
     const tc = d.activations.thought_cycles || 2;
     const tk = d.activations.trace_k ?? 20;
-    const key = `${d.activations.cnn_dim}|${d.activations.mlp_dims.join(",")}|c${tc}|k${tk}`;
+    const ahk = d.activations.action_hist_k ?? 16;
+    const key = `${d.activations.cnn_dim}|${d.activations.mlp_dims.join(",")}|c${tc}|k${tk}|a${ahk}`;
     if (window._lastNNKey !== key) {
       window._lastNNKey = key;
       const cnnHtml = `<span style="color:var(--purple)">CNN:<strong>${d.activations.cnn_dim}</strong></span>
@@ -684,6 +685,10 @@ function render(d) {
       <span style="margin-left:6px;color:#38bdf8">Trilha:<strong>${tk}n</strong>
         <button onclick="sendCtrl({trace_k:${Math.max(0, tk - 5)}})">−</button>
         <button onclick="sendCtrl({trace_k:${Math.min(64, tk + 5)}})">+</button>
+      </span>
+      <span style="margin-left:6px;color:#c084fc">Hist.Ações:<strong>${ahk}</strong>
+        <button onclick="sendCtrl({action_hist_k:${Math.max(0, ahk - 4)}})">−</button>
+        <button onclick="sendCtrl({action_hist_k:${Math.min(32, ahk + 4)}})">+</button>
       </span>
       <span style="margin-left:6px;color:var(--ok);display:inline-flex;align-items:center;gap:3px">
         Pts/Neur:
