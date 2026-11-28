@@ -533,11 +533,18 @@ function drawLocalRadar(grid) {
       ctx.fillRect(x * cell + 1, y * cell + 1, cell - 2, cell - 2);
     }
   }
-  // Agente exatamente no centro (5,5)
+  // Agente exatamente no centro (5,5) + setas direcionais (verde=livre/porta, vermelho=parede/bloqueado)
   ctx.fillStyle = "#ffffff";
   ctx.fillRect(5 * cell + 2, 5 * cell + 2, cell - 4, cell - 4);
   ctx.strokeStyle = "#ef4444"; ctx.lineWidth = 1.5;
   ctx.strokeRect(5 * cell + 1, 5 * cell + 1, cell - 2, cell - 2);
+  const dirs = [[0, -1, "↑"], [0, 1, "↓"], [-1, 0, "←"], [1, 0, "→"]];
+  ctx.font = "bold 11px Consolas"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  dirs.forEach(([dx, dy, sym]) => {
+    const code = grid[(5 + dy) * 11 + (5 + dx)] || 0;
+    ctx.fillStyle = (code === 1 || code === 4) ? "#ef4444" : "#22c55e";
+    ctx.fillText(sym, (5 + dx) * cell + cell / 2, (5 + dy) * cell + cell / 2);
+  });
 }
 
 function drawNN(acts) {
