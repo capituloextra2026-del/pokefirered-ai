@@ -227,6 +227,24 @@ function drawNN(acts) {
     const padT = 26, padB = 14, spanY = h - padT - padB;
     return L.vals.map((v, i) => ({ x: xs[li], y: padT + (n === 1 ? spanY/2 : (i/(n-1))*spanY), v }));
   });
+  // Conexões DenseNet: arcos sutis entre fileiras não-adjacentes (todas falam com todas!)
+  for (let li = 0; li < coords.length - 2; li++) {
+    for (let lj = li + 2; lj < coords.length; lj++) {
+      const A = coords[li], B = coords[lj];
+      for (let i = 0; i < A.length; i += 4) {
+        for (let j = 0; j < B.length; j += 4) {
+          const s = Math.abs(A[i].v * B[j].v);
+          if (s < 0.12) continue;
+          ctx.strokeStyle = `rgba(167,139,250,${Math.min(0.32, s * 0.35)})`;
+          ctx.lineWidth = 0.8;
+          ctx.beginPath();
+          ctx.moveTo(A[i].x, A[i].y);
+          ctx.quadraticCurveTo((A[i].x + B[j].x) / 2, Math.min(A[i].y, B[j].y) - 18, B[j].x, B[j].y);
+          ctx.stroke();
+        }
+      }
+    }
+  }
   for (let li = 0; li < coords.length - 1; li++) {
     const A = coords[li], B = coords[li + 1];
     for (let i = 0; i < A.length; i++) {
