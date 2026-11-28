@@ -127,7 +127,7 @@ def main():
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     dev_label = f"CUDA ({torch.cuda.get_device_name(0)})" if device.type == "cuda" else "CPU"
     autosave_path = os.path.join(proj_root, "checkpoints", f"latest_stage{args.stage}.pt")
-    cnn_init, h1_init, h2_init, total_steps = 128, 256, 128, 0
+    cnn_init, h1_init, h2_init, total_steps, prior_elapsed = 128, 256, 128, 0, 0.0
     saved_blob = None
     if os.path.isfile(autosave_path):
         try:
@@ -136,6 +136,7 @@ def main():
             h1_init = int(saved_blob.get("h1", 256))
             h2_init = int(saved_blob.get("h2", 128))
             total_steps = int(saved_blob.get("total_steps", 0))
+            prior_elapsed = float(saved_blob.get("elapsed_s", 0.0))
         except Exception:
             saved_blob = None
     policy = FireRedPolicy(cnn_dim=cnn_init, h1=h1_init, h2=h2_init)
@@ -222,8 +223,9 @@ def main():
                 "returns": ret.reshape(-1),
             }
             stats = trainer.update(batch)
-            elapsed = time.time() - t0
-            sps = total_steps / max(elapsed, 1e-6)
+            session_elapsed = time.time() - t0
+            total_elapsed = prior_elapsed + session_elapsed
+            sps = (total_steps - (saved_blob.get("total_steps", 0) if saved_blob else 0)) / max(session_elapsed, 1e-6)
             mean_ret = float(np.mean(recent_returns[-20:])) if recent_returns else float(np.mean([e.ep_return for e in vec.envs]))
 
             hist_steps.append(total_steps)
@@ -261,7 +263,7 @@ def main():
             dash.update_payload(
                 total_steps=total_steps,
                 sps=sps,
-                elapsed_s=elapsed,
+                elapsed_s=total_elapsed,
                 best_env=best_env,
                 ranking=ranking,
                 discovered_maps=discovered_list,
@@ -275,7 +277,7 @@ def main():
 
             # Auto-save atômico dos pesos a cada simulação/atualização PPO
             tmp_pt = autosave_path + ".tmp"
-            torch.save({"state_dict": policy.state_dict(), "cnn": policy.cnn_dim, "h1": policy.h1_dim, "h2": policy.h2_dim, "total_steps": total_steps}, tmp_pt)
+            torch.save({"state_dict": policy.state_dict(), "cnn": policy.cnn_dim, "h1": policy.h1_dim, "h2": policy.h2_dim, "total_steps": total_steps, "elapsed_s": round(total_elapsed, 1)}, tmp_pt)
             os.replace(tmp_pt, autosave_path)
 
             if dash.resize_queue:

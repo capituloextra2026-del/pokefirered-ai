@@ -285,7 +285,8 @@ function render(d) {
   document.getElementById("st-steps").textContent = (d.total_steps || 0).toLocaleString("pt-BR");
   document.getElementById("st-sps").textContent = (d.sps || 0).toFixed(0);
   const s = Math.floor(d.elapsed_s || 0);
-  document.getElementById("st-time").textContent = `${String(Math.floor(s/60)).padStart(2,"0")}:${String(s%60).padStart(2,"0")}`;
+  const hh = Math.floor(s / 3600), mm = Math.floor((s % 3600) / 60), ss = s % 60;
+  document.getElementById("st-time").textContent = `${String(hh).padStart(2,"0")}:${String(mm).padStart(2,"0")}:${String(ss).padStart(2,"0")}`;
   document.getElementById("st-dev").textContent = d.device || "cpu";
   document.getElementById("act-pill").textContent = d.action_name || "NADA";
   document.getElementById("st-rew").textContent = (d.step_reward || 0).toFixed(3);
