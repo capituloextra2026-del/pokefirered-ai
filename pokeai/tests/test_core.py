@@ -144,6 +144,11 @@ def test_directional_ledge_jump_sides():
     assert nav._passable(9, -1, 0) and not nav._passable(9, 1, 0)
     assert nav._passable(10, 1, 0) and not nav._passable(10, -1, 0)
 
+    tr_m = RewardTracker(stage=1)
+    tr_m.reset(_fake_obs())
+    assert tr_m.mem_write_reward([0.1, 0.2]) == 0.25
+    assert tr_m.mem_write_reward([0.9, 0.8]) == 0.0  # em cooldown, não ganha toda vez
+
 
 def test_gae_reference():
     rewards = np.array([[1.0], [1.0]], dtype=np.float32)

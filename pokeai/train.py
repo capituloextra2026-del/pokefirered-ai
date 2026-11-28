@@ -94,6 +94,10 @@ def run_showcase_loop(
                 act_i = int(action.item())
                 frames, state, rew, done, info = env.step(act_i, want_rgb=True)
                 rew += t_bonus + l_cost
+                mb = env.tracker.mem_write_reward(env.ai_mem[: max(1, dash.mem_k)].tolist() if dash.mem_k > 0 else None)
+                if mb != 0.0:
+                    rew += mb
+                    info["reward_parts"]["mem"] = round(mb, 4)
                 info["reward_parts"]["neuron"] = round(t_bonus + l_cost, 5)
                 mlim = float(dash.reward_weights.get("map_stay_limit_s", 45.0))
                 mpen = float(dash.reward_weights.get("map_overstay_per_neuron", -0.00005))
@@ -509,6 +513,10 @@ def main():
                 for _wi, _inf in enumerate(infos):
                     if _inf.get("waiting"):
                         rew[_wi] = 0.0
+                    elif dash.mem_k > 0:
+                        _mb = vec.envs[_wi].tracker.mem_write_reward(vec.envs[_wi].ai_mem[: dash.mem_k].tolist())
+                        if _mb != 0.0:
+                            rew[_wi] += _mb
                 buf_r[t] = rew
                 buf_d[t] = done
                 total_steps += N

@@ -173,6 +173,8 @@ DEFAULT_WEIGHTS: Dict[str, float] = {
     "story_money": 0.002,
     "save_game": 8.0,
     "save_cooldown_s": 120.0,
+    "mem_write_bonus": 0.25,
+    "mem_write_cooldown_s": 30.0,
     "cutscene_event": 12.0,
     "cutscene_mult_step": 0.25,
     "coord_event": 8.0,
@@ -273,6 +275,8 @@ class RewardTracker:
     last_dialog: int = 0
     last_save_counter: int = 0
     steps_since_save: int = 99999
+    steps_since_mem_bonus: int = 99999
+    last_mem_vec: object = None
     last_enemy_hp: int = 0
     last_hp_ratio: float = 1.0
     last_alive: int = 0
@@ -313,6 +317,8 @@ class RewardTracker:
         self.last_dialog = obs["dialog_active"]
         self.last_save_counter = obs.get("menu_state", 0)
         self.steps_since_save = 99999
+        self.steps_since_mem_bonus = 99999
+        self.last_mem_vec = None
         self.max_party_count = obs["party_count"]
         self.party_levels = [p["level"] for p in obs["party"]]
         for p in obs["party"]:
@@ -451,6 +457,8 @@ class RewardTracker:
         self.last_dialog = obs["dialog_active"]
         self.last_save_counter = obs.get("menu_state", 0)
         self.steps_since_save = 99999
+        self.steps_since_mem_bonus = 99999
+        self.last_mem_vec = None
 
         # 4. Anti-travamento e anti-oscilação A-B-A-B
         self.recent_pos.append(pos)
@@ -581,3 +589,20 @@ class RewardTracker:
         if cs_cnt > 0 and total > 0.0:
             total *= (1.0 + cs_cnt * w.get("cutscene_mult_step", 0.25))
         return total, parts, goal_reached
+
+    def mem_write_reward(self, mem_vec) -> float:
+        """Pequeno incentivo periódico (com cooldown) quando a IA sobrescreve a própria memória."""
+        self.steps_since_mem_bonus += 1
+        if mem_vec is None:
+            return 0.0
+        w = self.weights
+        bonus = float(w.get("mem_write_bonus", 0.25))
+        cd_s = float(w.get("mem_write_cooldown_s", 30.0))
+        if bonus == 0.0:
+            return 0.0
+        changed = self.last_mem_vec is None or float(max(abs(a - b) for a, b in zip(mem_vec, self.last_mem_vec))) > 0.05
+        if changed and (self.steps_since_mem_bonus * 0.4) >= cd_s:
+            self.last_mem_vec = list(mem_vec)
+            self.steps_since_mem_bonus = 0
+            return bonus
+        return 0.0
