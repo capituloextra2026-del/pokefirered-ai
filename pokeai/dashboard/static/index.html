@@ -120,8 +120,10 @@
         <button onclick="setEpSec(60)">1m</button>
         <button onclick="setEpSec(180)">3m</button>
         <button onclick="setEpSec(300)">5m</button>
+        <button id="btn-unlim" onclick="toggleUnlimitedTime()" title="Desativa limite de tempo dos episódios">∞ Ilimitado</button>
       </label>
       <button id="btn-pause" onclick="togglePause()">Pausar</button>
+      <button onclick="restartBestProtocol()" title="Reinicia todas as simulações copiando pesos e memória da melhor">↻ Restart (Melhor)</button>
       <button id="btn-det" onclick="toggleDet()">Modo: Estocástico</button>
       <button class="primary" onclick="sendCtrl({save:true})">Salvar Checkpoint</button>
       <button onclick="resetLegoLayout()" title="Restaurar layout Lego padrão">Reset Layout</button>
@@ -340,7 +342,7 @@ const INPUT_LABELS = [
   "MapG","MapN","PosX","PosY","Dir","Bat","Dlg","Livre","Menu","Insg",
   "T↑","T↓","T←","T→","ObjX","ObjY","ObjD","Grd11","Porta","NPC","Front","Golpe","Moch","Trava"
 ];
-let curPaused = false, curDet = false, lastConfigRev = -1;
+let curPaused = false, curDet = false, curUnlim = false, lastConfigRev = -1;
 
 function flashSaved() {
   const el = document.getElementById("saved-badge");
@@ -434,6 +436,8 @@ function sendCtrl(obj) {
 }
 function togglePause() { curPaused = !curPaused; sendCtrl({paused: curPaused}); }
 function toggleDet() { curDet = !curDet; sendCtrl({deterministic: curDet}); }
+function toggleUnlimitedTime() { curUnlim = !curUnlim; sendCtrl({unlimited_time: curUnlim}); }
+function restartBestProtocol() { sendCtrl({restart_best: true}); flashSaved(); }
 function setEpSec(sec) { document.getElementById("inp-epsec").value = sec; applyEpSec(); }
 function applyEpSec() {
   const sec = parseInt(document.getElementById("inp-epsec").value, 10);
@@ -928,8 +932,10 @@ function drawMap(pts, entities, ranking, curMapName) {
 
 function render(d) {
   hydrateConfigs(d);
-  curPaused = d.paused; curDet = d.deterministic;
+  curPaused = d.paused; curDet = d.deterministic; curUnlim = !!d.unlimited_time;
   document.getElementById("btn-pause").textContent = d.paused ? "Retomar" : "Pausar";
+  const bUnlim = document.getElementById("btn-unlim");
+  if (bUnlim) bUnlim.classList.toggle("primary", curUnlim);
   document.getElementById("btn-det").textContent = d.deterministic ? "Modo: Determinístico" : "Modo: Estocástico";
   document.getElementById("stage-name").textContent = d.stage_name || "Pokémon FireRed AI";
   const ps = document.getElementById("st-passes");

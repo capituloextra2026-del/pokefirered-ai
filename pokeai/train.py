@@ -60,7 +60,13 @@ def run_showcase_loop(
                 time.sleep(0.1)
                 continue
             try:
+                if dash.restart_showcase:
+                    dash.restart_showcase = False
+                    frames, state, obs = env.reset()
+                    explored = [(obs["x"], obs["y"])]
+                    continue
                 env.max_steps = dash.max_steps
+                env.unlimited_time = dash.unlimited_time
                 env.frameskip = int(dash.env_vars.get("frameskip", frameskip))
                 if dash.reward_weights:
                     env.tracker.weights.update(dash.reward_weights)
@@ -141,7 +147,7 @@ def run_showcase_loop(
                     "map_stay_s": round(env.tracker.map_stay_steps / 2.5, 1),
                     "map_limit_s": float(dash.reward_weights.get("map_stay_limit_s", 45.0)),
                     "ep_s": round(env.step_count / 2.5, 1),
-                    "ep_max_s": round(getattr(env, "effective_max_steps", env.max_steps) / 2.5, 1),
+                    "ep_max_s": "∞" if dash.unlimited_time else round(getattr(env, "effective_max_steps", env.max_steps) / 2.5, 1),
                     "ep_bonus_s": round(env.bonus_steps / 2.5, 1),
                     "x": obs["x"],
                     "y": obs["y"],
@@ -352,6 +358,7 @@ def main():
             N = vec.num_envs
             for _e in vec.envs:
                 _e.max_steps = dash.max_steps
+                _e.unlimited_time = dash.unlimited_time
                 _e.frameskip = int(dash.env_vars.get("frameskip", args.frameskip))
                 if dash.reward_weights:
                     _e.tracker.weights.update(dash.reward_weights)
@@ -382,8 +389,28 @@ def main():
             buf_r5 = np.zeros((T, N, 363), dtype=np.float32)
             buf_mv = np.zeros((T, N, 256), dtype=np.float32)
 
+            restarted_manual = False
             use_iam = bool(dash.env_vars.get("use_action_masking", True))
             for t in range(T):
+                if dash.restart_best_requested:
+                    dash.restart_best_requested = False
+                    b_idx = max(range(len(vec.envs)), key=lambda i: vec.envs[i].ep_return)
+                    b_ret = float(vec.envs[b_idx].ep_return)
+                    b_env = vec.envs[b_idx]
+                    b_mem = b_env.ai_mem.copy()
+                    b_weights = dict(b_env.tracker.weights)
+                    if best_gen_sd is not None:
+                        with policy_lock:
+                            policy.load_state_dict(best_gen_sd)
+                    frames, states, _ = vec.reset()
+                    for _ve in vec.envs:
+                        _ve.ai_mem = b_mem.copy()
+                        _ve.tracker.weights.update(b_weights)
+                    best_gen_ret = float("-inf")
+                    best_gen_sd = None
+                    restarted_manual = True
+                    print(f"[pokeai] Restart manual (protocolo do melhor): env_{b_idx} (ret={b_ret:.2f}) copiado para todas as {len(vec.envs)} simulações.")
+                    break
                 buf_f[t] = frames
                 buf_s[t] = states
                 ft = torch.as_tensor(frames, dtype=torch.float32, device=device)
@@ -531,6 +558,9 @@ def main():
                     best_gen_ret = float("-inf")
                     best_gen_sd = None
                     print(f"[pokeai] Todas as {len(vec.envs)} simulações aguardaram a melhor (env_{b_idx}, ret={b_ret:.2f}) e copiaram seus pesos para a nova geração.")
+
+            if restarted_manual:
+                continue
 
             with torch.no_grad():
                 with policy_lock:

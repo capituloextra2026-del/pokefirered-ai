@@ -22,6 +22,9 @@ class DashboardState:
         self.follow_best = True
         self.pinned_env = 0
         self.save_requested = False
+        self.restart_best_requested = False
+        self.restart_showcase = False
+        self.unlimited_time = False
         self.config_dirty = False
         self.config_rev = 1
         self.on_config_change: Optional[Callable[[], None]] = None
@@ -63,6 +66,7 @@ class DashboardState:
             "device": "cpu",
             "paused": False,
             "deterministic": False,
+            "unlimited_time": False,
             "max_steps": 400,
             "num_envs": 6,
             "config_rev": 1,
@@ -102,6 +106,7 @@ class DashboardState:
             self.payload.update(kwargs)
             self.payload["paused"] = self.paused
             self.payload["deterministic"] = self.deterministic
+            self.payload["unlimited_time"] = self.unlimited_time
             self.payload["max_steps"] = self.max_steps
             self.payload["num_envs"] = self.num_envs
             self.payload["config_rev"] = self.config_rev
@@ -167,6 +172,12 @@ def start_dashboard_server(state: DashboardState, host: str = "127.0.0.1", port:
                         state.deterministic = bool(cmd["deterministic"])
                     if "save" in cmd and cmd["save"]:
                         state.save_requested = True
+                    if "restart_best" in cmd and cmd["restart_best"]:
+                        state.restart_best_requested = True
+                        state.restart_showcase = True
+                    if "unlimited_time" in cmd:
+                        state.unlimited_time = bool(cmd["unlimited_time"])
+                        cfg_changed = True
                     if "resize_layer" in cmd:
                         rl = cmd["resize_layer"]
                         state.resize_queue.append(("resize", str(rl.get("layer", "")), int(rl.get("delta", 0))))
@@ -179,6 +190,7 @@ def start_dashboard_server(state: DashboardState, host: str = "127.0.0.1", port:
                         state.follow_best = True
                     if "max_steps" in cmd:
                         state.max_steps = max(20, min(10000, int(cmd["max_steps"])))
+                        state.unlimited_time = False
                         cfg_changed = True
                     if "num_envs" in cmd:
                         state.num_envs = max(1, min(12, int(cmd["num_envs"])))
