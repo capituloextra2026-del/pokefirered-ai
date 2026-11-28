@@ -36,7 +36,11 @@ class CampaignRewardMachine:
             return "ROTA_1_NORTE (12,0)", (12, 0)
         if cur == MAP_OAK_LAB:
             if not has_mon:
-                return "PEGAR_1_POKEMON", (6, 3)
+                balls = [e for e in obs.get("entities", []) if e.get("kind") == 2]
+                if balls:
+                    b0 = balls[0]
+                    return f"PEGAR_1_POKEMON ({b0['x']},{b0['y']})", (b0["x"], b0["y"] + 1)
+                return "PEGAR_1_POKEMON", (8, 4)
             return "SAIR_DO_LAB (6,12)", (6, 12)
         if cur == MAP_ROUTE_1:
             return "CHEGAR_VIRIDIAN (12,0)", (12, 0)
@@ -156,10 +160,22 @@ class TopologicalNavigator:
 
 def symbolic_macro_action(obs: dict, nav: TopologicalNavigator, visited_tiles: Set[Tuple[int, int, int, int]]) -> Optional[int]:
     """Camada 3: Macros determinísticas para Diálogo/Menu + A* para navegação + Expectimax simples em batalha."""
-    if obs.get("dialog_active"):
-        return 1  # A para avançar diálogo sem spammar movimento
+    cur = (obs.get("map_group", 0), obs.get("map_num", 0))
+    has_mon = bool(obs.get("flags_bitmap", 0) & 1) or obs.get("party_count", 0) > 0
+    if obs.get("dialog_active") or obs.get("menu_id") == 5:
+        return 1  # A para avançar diálogo / confirmar escolha Sim
     if obs.get("menu_open"):
+        # No Lab sem Pokémon (tela de escolher inicial), confirma com A em vez de cancelar com B!
+        if cur == MAP_OAK_LAB and not has_mon:
+            return 1
         return 2  # B para sair de menus acidentais
+    if cur == MAP_OAK_LAB and not has_mon and obs.get("player_free"):
+        px, py = int(obs.get("x", 0)), int(obs.get("y", 0))
+        for e in obs.get("entities", []):
+            if e.get("kind") == 2 and abs(e.get("x", 0) - px) + abs(e.get("y", 0) - py) == 1:
+                if obs.get("facing") == 2:  # olhando para cima (mesa das Pokébolas)
+                    return 1  # A para pegar o primeiro Pokémon!
+                return 4  # ↑ para olhar para a Pokébola
     if obs.get("in_battle"):
         # Se estiver no menu de escolha de golpe, escolhe o golpe com maior dano esperado
         moves = obs.get("active_moves", [])

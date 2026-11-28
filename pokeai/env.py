@@ -390,12 +390,14 @@ class FireRedEnv:
         obs, rgb = self.raw_step(keys, self.frameskip, want_rgb=want_rgb)
         self.step_count += 1
         self.last_action = act_i
-        self.action_hist.append(act_i)
         cur_pos = (obs["map_group"], obs["map_num"], obs["x"], obs["y"])
-        self.stuck_steps = (self.stuck_steps + 1) if cur_pos == self._prev_pos else 0
+        moved = 1.0 if cur_pos != self._prev_pos else 0.0
+        self.stuck_steps = 0 if moved else (self.stuck_steps + 1)
         self._prev_pos = cur_pos
 
         reward, parts, goal = self.tracker.compute(obs, action=act_i)
+        # Grava no histórico: ação normalizada + sinal se moveu + sinal se pontuou
+        self.action_hist.append(((float(act_i) + 1.0) / float(NUM_ACTIONS)) * (1.0 if moved else 0.5) + (0.15 if reward > 0.05 else 0.0))
         self.steps_since_reward = 0 if reward > 0.05 else (self.steps_since_reward + 1)
         self.ep_return += reward
         tb_rate = float(self.tracker.weights.get("time_bonus_per_pt", 0.5))
@@ -430,7 +432,7 @@ class FireRedEnv:
             return v
         recent = list(self.action_hist)[-k:]
         recent.reverse()
-        vals = np.array([(float(a) + 1.0) / float(NUM_ACTIONS) for a in recent], dtype=np.float32)
+        vals = np.array([float(x) for x in recent], dtype=np.float32)
         if len(vals) <= 256:
             v[: len(vals)] = vals
         else:

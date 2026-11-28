@@ -1097,7 +1097,8 @@ function resetLegoLayout() {
   let dragEl = null;
 
   cards.forEach((card, idx) => {
-    const lid = card.id || ("lego-" + idx);
+    const h2txt = (card.querySelector("h2")?.textContent || "").slice(0, 18).replace(/[^a-zA-Z0-9]/g, "");
+    const lid = card.id || ("lego-" + (h2txt || idx));
     card.dataset.legoId = lid;
     const defSpan = idx === 0 ? "span-4" : idx === 1 ? "span-5" : idx === 2 ? "span-3" : (LEGO_DEFAULTS[idx] || "span-6");
     card.classList.add(defSpan === "span-3" ? "span-4" : (defSpan === "span-5" ? "span-4" : defSpan));
