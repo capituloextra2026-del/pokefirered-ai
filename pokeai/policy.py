@@ -312,6 +312,12 @@ class FireRedPolicy(nn.Module):
         self.mem_write_head = nn.Linear(cum_in, 256)
         nn.init.zeros_(self.mem_write_head.weight)
         nn.init.zeros_(self.mem_write_head.bias)
+        # Bloco Transformer (Multi-Head Self-Attention entre Visão, Estado, Memória, Ações e Raio 5)
+        self.state_tok_proj = nn.Linear(state_dim, cnn_dim)
+        self.attn_layer = nn.TransformerEncoderLayer(
+            d_model=cnn_dim, nhead=4, dim_feedforward=cnn_dim * 2, dropout=0.0, batch_first=True, activation="gelu"
+        )
+        self.attn_gate = nn.Parameter(torch.zeros(1))
         # Computação condicional: a própria IA escolhe o limiar de disparo (budget) por camada em cada passo
         self.budget_head = nn.Linear(cnn_dim + state_dim, len(self.mlps))
         nn.init.zeros_(self.budget_head.weight)
@@ -371,6 +377,15 @@ class FireRedPolicy(nn.Module):
             nmw.weight[:, :ci].copy_(self.mem_write_head.weight[:, :ci])
             nmw.bias.copy_(self.mem_write_head.bias)
             self.mem_write_head = nmw
+        if self.state_tok_proj.out_features != out_d:
+            nst = nn.Linear(self.state_dim, out_d, device=dev)
+            nn.init.xavier_uniform_(nst.weight)
+            nn.init.zeros_(nst.bias)
+            self.state_tok_proj = nst
+            nhead = 4 if out_d % 4 == 0 else (2 if out_d % 2 == 0 else 1)
+            self.attn_layer = nn.TransformerEncoderLayer(
+                d_model=out_d, nhead=nhead, dim_feedforward=out_d * 2, dropout=0.0, batch_first=True, activation="gelu"
+            ).to(dev)
         b_in, b_out = self.cnn_dim + self.state_dim, len(self.mlps)
         if self.budget_head.in_features != b_in or self.budget_head.out_features != b_out:
             nb = nn.Linear(b_in, b_out, device=dev)
@@ -554,21 +569,27 @@ class FireRedPolicy(nn.Module):
             state = state * self.state_mask.to(state.device)
         c_base = self.cnn_fc(self.cnn(frames))
         ahk = max(0, int(self.action_hist_k))
+        tok_ah = torch.zeros_like(c_base)
         if act_hist is not None and ahk > 0:
             ah = act_hist.to(frames.device)
             if ahk < 256:
                 ah = ah.clone()
                 ah[:, ahk:] = 0.0
-            c_base = torch.relu(c_base + 0.25 * torch.tanh(self.act_hist_proj(ah)))
-        if rad5_xy is not None and self._use_local_grid_ch:
-            c_base = torch.relu(c_base + 0.25 * torch.tanh(self.rad5_proj(rad5_xy.to(frames.device))))
+            tok_ah = torch.tanh(self.act_hist_proj(ah))
+        tok_r5 = torch.tanh(self.rad5_proj(rad5_xy.to(frames.device))) if (rad5_xy is not None and self._use_local_grid_ch) else torch.zeros_like(c_base)
         mk = max(0, min(256, int(self.mem_k)))
+        tok_mem = torch.zeros_like(c_base)
         if mem_vec is not None and mk > 0:
             mv = mem_vec.to(frames.device)
             if mk < 256:
                 mv = mv.clone()
                 mv[:, mk:] = 0.0
-            c_base = torch.relu(c_base + 0.25 * torch.tanh(self.mem_read_proj(mv)))
+            tok_mem = torch.tanh(self.mem_read_proj(mv))
+        tok_st = torch.tanh(self.state_tok_proj(state))
+        # Transformer Self-Attention entre os 5 tokens multimodais (Visão, Estado, Ações, Raio5, Memória)
+        tokens = torch.stack([c_base, tok_st, tok_ah, tok_r5, tok_mem], dim=1)  # [B, 5, cnn_dim]
+        attn_out = self.attn_layer(tokens)[:, 0, :]
+        c_base = torch.relu(c_base + torch.tanh(self.attn_gate) * attn_out + 0.25 * (tok_ah + tok_r5 + tok_mem))
         c = c_base
         cycles = max(1, min(4, int(self.thought_cycles)))
         mlp_acts = []
