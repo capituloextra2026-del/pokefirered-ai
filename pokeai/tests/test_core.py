@@ -72,6 +72,9 @@ def test_rewards_stage1_milestones_and_anti_exploit():
     assert pko["exp_lvl"] > 0
     assert pko["story"] == 20.0
 
+    _, pexit, _ = tr.compute(_fake_obs(0, 0, 0, 0, party_count=0))
+    assert pexit["stuck_pen"] <= -50.0 and tr.exited_game
+
 
 def test_gae_reference():
     rewards = np.array([[1.0], [1.0]], dtype=np.float32)

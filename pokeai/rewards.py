@@ -192,6 +192,7 @@ DEFAULT_WEIGHTS: Dict[str, float] = {
     "hp_heal": 1.5,
     "faint_pen": -3.0,
     "blackout_pen": -10.0,
+    "exit_game_pen": -50.0,
     "badge_gain": 50.0,
     "step_pen": -0.001,
     "stuck_pen": -0.03,
@@ -272,6 +273,7 @@ class RewardTracker:
     last_enemy_hp: int = 0
     last_hp_ratio: float = 1.0
     last_alive: int = 0
+    exited_game: bool = False
 
     def reset(self, obs: dict) -> None:
         self.visited_tiles.clear()
@@ -318,6 +320,7 @@ class RewardTracker:
         self.last_enemy_hp = obs["enemy_hp"]
         self.last_hp_ratio = _party_hp_ratio(obs)
         self.last_alive = _party_alive(obs)
+        self.exited_game = False
 
     def compute(self, obs: dict, action: int = -1) -> Tuple[float, Dict[str, float], bool]:
         """Retorna (recompensa_total, breakdown_por_parte, atingiu_meta)."""
@@ -539,6 +542,21 @@ class RewardTracker:
         if badges > self.max_badges:
             parts["badge"] += w["badge_gain"] * (badges - self.max_badges)
             self.max_badges = badges
+
+        # 10. Penalidade severa por sair do jogo / voltar à tela inicial / recriar save
+        wtxt = str(obs.get("window_text", "") or "").lower()
+        title_or_new_game = any(k in wtxt for k in (
+            "new game", "novo jogo", "press start", "aperte start",
+            "erase all saved", "apagar todos", "the previous save file will be", "o arquivo salvo anterior",
+        ))
+        save_wiped = (
+            (self.max_party_count > 0 and obs["party_count"] == 0)
+            or (badges < self.max_badges)
+            or ((self.seen_flags & ~obs.get("flags_bitmap", 0)) != 0)
+        )
+        if cur_map == (0, 0) or save_wiped or title_or_new_game:
+            parts["stuck_pen"] += w.get("exit_game_pen", -50.0)
+            self.exited_game = True
 
         goal_reached = cur_map in cfg["goal_maps"] or (self.stage == 5 and badges > 0)
         total = sum(parts.values())

@@ -408,7 +408,7 @@ class FireRedEnv:
         if cap_s > 0.0:
             eff_max = min(eff_max, max(self.max_steps, int(cap_s * 2.5)))
         self.effective_max_steps = eff_max
-        done = goal or (self.step_count >= eff_max)
+        done = goal or self.tracker.exited_game or (self.step_count >= eff_max)
         g = obs["screen_gray"].astype(np.float32) / 255.0
         self.stack.append(g)
         vmap = make_visited_map_channel(obs, self.tracker.visited_tiles, self.stage)
@@ -419,6 +419,7 @@ class FireRedEnv:
             "obs": obs,
             "reward_parts": parts,
             "goal": goal,
+            "exited_game": self.tracker.exited_game,
             "ep_return": self.ep_return,
             "step_count": self.step_count,
             "rgb": rgb,
