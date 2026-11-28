@@ -32,6 +32,15 @@ class DashboardState:
         self.trace_k = 20
         self.action_hist_k = 16
         self.mem_k = 32
+        self.env_vars: Dict[str, Any] = {
+            "use_transformer": True,
+            "attn_strength": 1.0,
+            "frameskip": 24,
+            "lr": 0.0003,
+            "ent_coef": 0.02,
+            "gamma": 0.99,
+            "clip_eps": 0.2,
+        }
         self.watched_envs = set()
         self.extra_frames: Dict[str, str] = {}
         self.reward_weights: Dict[str, float] = {}
@@ -51,6 +60,7 @@ class DashboardState:
             "config_rev": 1,
             "reward_weights": {},
             "sensor_toggles": dict(DEFAULT_SENSOR_TOGGLES),
+            "env_vars": dict(self.env_vars),
             "best_env": 0,
             "action_name": "NADA",
             "step_reward": 0.0,
@@ -89,6 +99,7 @@ class DashboardState:
             self.payload["config_rev"] = self.config_rev
             self.payload["reward_weights"] = dict(self.reward_weights)
             self.payload["sensor_toggles"] = dict(self.sensor_toggles)
+            self.payload["env_vars"] = dict(self.env_vars)
 
     def snapshot_json(self) -> str:
         with self.lock:
@@ -175,6 +186,22 @@ def start_dashboard_server(state: DashboardState, host: str = "127.0.0.1", port:
                         cfg_changed = True
                     if "mem_k" in cmd:
                         state.mem_k = max(0, min(256, int(cmd["mem_k"])))
+                        cfg_changed = True
+                    if "env_vars" in cmd and isinstance(cmd["env_vars"], dict):
+                        ev = cmd["env_vars"]
+                        if "use_transformer" in ev:
+                            state.env_vars["use_transformer"] = bool(ev["use_transformer"])
+                        for fk, lo, hi in (("attn_strength", 0.0, 4.0), ("lr", 1e-6, 1e-2), ("ent_coef", 0.0, 0.5), ("gamma", 0.5, 0.9999), ("clip_eps", 0.02, 0.5)):
+                            if fk in ev:
+                                try:
+                                    state.env_vars[fk] = max(lo, min(hi, float(ev[fk])))
+                                except (TypeError, ValueError):
+                                    pass
+                        if "frameskip" in ev:
+                            try:
+                                state.env_vars["frameskip"] = max(1, min(120, int(ev["frameskip"])))
+                            except (TypeError, ValueError):
+                                pass
                         cfg_changed = True
                     if "watch_env" in cmd:
                         we = cmd["watch_env"]

@@ -57,6 +57,7 @@ def run_showcase_loop(
                 continue
             try:
                 env.max_steps = dash.max_steps
+                env.frameskip = int(dash.env_vars.get("frameskip", frameskip))
                 if dash.reward_weights:
                     env.tracker.weights.update(dash.reward_weights)
                 ft = torch.as_tensor(frames[None], dtype=torch.float32, device=device)
@@ -70,6 +71,8 @@ def run_showcase_loop(
                     policy.trace_k = dash.trace_k
                     policy.action_hist_k = dash.action_hist_k
                     policy.mem_k = dash.mem_k
+                    policy.use_transformer = bool(dash.env_vars.get("use_transformer", True))
+                    policy.attn_strength = float(dash.env_vars.get("attn_strength", 1.0))
                     action, _, _, acts = policy.act(ft, st, deterministic=dash.deterministic, capture=True, act_hist=ah, rad5_xy=r5, mem_vec=mv)
                     env.ai_mem = policy.last_mem_write[0].cpu().numpy()
                     ln = policy.last_layer_neurons[0].cpu().numpy()
@@ -235,7 +238,11 @@ def main():
         for k, v in saved_blob["sensor_toggles"].items():
             if k in dash.sensor_toggles:
                 dash.sensor_toggles[k] = bool(v)
+    if saved_blob and isinstance(saved_blob.get("env_vars"), dict):
+        dash.env_vars.update(saved_blob["env_vars"])
     policy.set_sensor_toggles(dash.sensor_toggles)
+    policy.use_transformer = bool(dash.env_vars.get("use_transformer", True))
+    policy.attn_strength = float(dash.env_vars.get("attn_strength", 1.0))
 
     policy_lock = threading.Lock()
     save_lock = threading.Lock()
@@ -267,6 +274,7 @@ def main():
                 "trace_k": dash.trace_k,
                 "action_hist_k": dash.action_hist_k,
                 "mem_k": dash.mem_k,
+                "env_vars": dict(dash.env_vars),
                 "reward_weights": rw,
                 "sensor_toggles": stog,
             }, tmp_pt)
@@ -326,10 +334,18 @@ def main():
             N = vec.num_envs
             for _e in vec.envs:
                 _e.max_steps = dash.max_steps
+                _e.frameskip = int(dash.env_vars.get("frameskip", args.frameskip))
                 if dash.reward_weights:
                     _e.tracker.weights.update(dash.reward_weights)
+            trainer.ent_coef = float(dash.env_vars.get("ent_coef", 0.02))
+            trainer.clip_eps = float(dash.env_vars.get("clip_eps", 0.2))
+            _lr = float(dash.env_vars.get("lr", 3e-4))
+            for _pg in trainer.optimizer.param_groups:
+                _pg["lr"] = _lr
             with policy_lock:
                 policy.set_sensor_toggles(dash.sensor_toggles)
+                policy.use_transformer = bool(dash.env_vars.get("use_transformer", True))
+                policy.attn_strength = float(dash.env_vars.get("attn_strength", 1.0))
 
             buf_f = np.zeros((T, N, FRAME_CHANNELS, 80, 120), dtype=np.float32)
             buf_s = np.zeros((T, N, states.shape[1]), dtype=np.float32)
@@ -352,6 +368,8 @@ def main():
                     policy.trace_k = dash.trace_k
                     policy.action_hist_k = dash.action_hist_k
                     policy.mem_k = dash.mem_k
+                    policy.use_transformer = bool(dash.env_vars.get("use_transformer", True))
+                    policy.attn_strength = float(dash.env_vars.get("attn_strength", 1.0))
                     act, lp, val, _ = policy.act(ft, st, act_hist=ah_batch, rad5_xy=r5_batch, mem_vec=mv_batch)
                     new_mems = policy.last_mem_write.cpu().numpy()
                 for _idx, _e in enumerate(vec.envs):
@@ -405,7 +423,7 @@ def main():
                     )
                 last_v_np = last_v.cpu().numpy()
 
-            adv, ret = compute_gae(buf_r, buf_v, buf_d, last_v_np)
+            adv, ret = compute_gae(buf_r, buf_v, buf_d, last_v_np, gamma=float(dash.env_vars.get("gamma", 0.99)))
             batch = {
                 "frames": buf_f.reshape(-1, FRAME_CHANNELS, 80, 120),
                 "states": buf_s.reshape(-1, states.shape[1]),

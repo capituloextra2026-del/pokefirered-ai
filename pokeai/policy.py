@@ -265,6 +265,8 @@ class FireRedPolicy(nn.Module):
         self.trace_k: int = 20
         self.action_hist_k: int = 16
         self.mem_k: int = 32
+        self.use_transformer: bool = True
+        self.attn_strength: float = 1.0
         self.sensor_toggles: Dict[str, bool] = dict(DEFAULT_SENSOR_TOGGLES)
         self.register_buffer("state_mask", torch.ones(state_dim, dtype=torch.float32), persistent=False)
         self._use_local_grid_ch = True
@@ -587,9 +589,12 @@ class FireRedPolicy(nn.Module):
             tok_mem = torch.tanh(self.mem_read_proj(mv))
         tok_st = torch.tanh(self.state_tok_proj(state))
         # Transformer Self-Attention entre os 5 tokens multimodais (Visão, Estado, Ações, Raio5, Memória)
-        tokens = torch.stack([c_base, tok_st, tok_ah, tok_r5, tok_mem], dim=1)  # [B, 5, cnn_dim]
-        attn_out = self.attn_layer(tokens)[:, 0, :]
-        c_base = torch.relu(c_base + torch.tanh(self.attn_gate) * attn_out + 0.25 * (tok_ah + tok_r5 + tok_mem))
+        if self.use_transformer:
+            tokens = torch.stack([c_base, tok_st, tok_ah, tok_r5, tok_mem], dim=1)  # [B, 5, cnn_dim]
+            attn_out = self.attn_layer(tokens)[:, 0, :]
+            c_base = torch.relu(c_base + float(self.attn_strength) * torch.tanh(self.attn_gate) * attn_out + 0.25 * (tok_ah + tok_r5 + tok_mem))
+        else:
+            c_base = torch.relu(c_base + 0.25 * (tok_ah + tok_r5 + tok_mem))
         c = c_base
         cycles = max(1, min(4, int(self.thought_cycles)))
         mlp_acts = []
