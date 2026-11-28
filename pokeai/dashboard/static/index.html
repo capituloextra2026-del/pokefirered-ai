@@ -84,7 +84,10 @@
   <div class="grid3">
     <div class="card">
       <h2><span>Melhor Agente (Ao Vivo)</span><span class="pill" id="act-pill">NADA</span></h2>
-      <img id="screen" alt="Tela do jogo ao vivo" />
+      <div style="position:relative;width:100%">
+        <img id="screen" alt="Tela do jogo ao vivo" />
+        <canvas id="screen-overlay" width="240" height="160" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;border-radius:8px"></canvas>
+      </div>
       <div class="row" style="margin-top:10px"><span>Recompensa do passo</span><strong id="st-rew">0.00</strong></div>
       <div class="row"><span>Retorno do episódio</span><strong id="st-ep" style="color:var(--ok)">0.00</strong></div>
       <div class="row"><span>Valor estimado V(s)</span><strong id="st-val" style="color:var(--cyan)">0.00</strong></div>
@@ -295,6 +298,30 @@ function drawLineChart(id, seriesList, fillFirst) {
 
 const ENV_COLORS = ["#ef4444","#22c55e","#f59e0b","#ec4899","#06b6d4","#a855f7","#84cc16","#f97316"];
 
+function drawScreenOverlay(g, ranking) {
+  const c = document.getElementById("screen-overlay");
+  if (!c) return;
+  const ctx = c.getContext("2d");
+  ctx.clearRect(0, 0, 240, 160);
+  if (!g || g.in_battle) return;
+  const px = g.x ?? 0, py = g.y ?? 0, mapName = g.map_name || "";
+  const peers = (ranking || []).filter(r => r.map === mapName);
+  peers.forEach(r => {
+    const sx = 120 + (r.x - px) * 16;
+    const sy = 80 + (r.y - py) * 16;
+    if (sx < -8 || sx > 248 || sy < -8 || sy > 168) return;
+    const col = ENV_COLORS[r.id % ENV_COLORS.length];
+    ctx.save();
+    ctx.globalAlpha = 0.78;
+    ctx.fillStyle = col;
+    ctx.beginPath(); ctx.arc(sx, sy, 6.5, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 1.3; ctx.stroke();
+    ctx.fillStyle = "#ffffff"; ctx.font = "bold 8px Consolas"; ctx.textAlign = "center";
+    ctx.fillText(String(r.id), sx, sy + 2.8);
+    ctx.restore();
+  });
+}
+
 function drawMap(pts, entities, ranking, curMapName) {
   const { ctx, w, h } = prepCanvas("ch-map");
   const ents = entities || [];
@@ -407,6 +434,7 @@ function render(d) {
   const h = d.history || {};
   drawLineChart("ch-ret", [{ color: "#22c55e", data: h.mean_return || [] }], true);
   drawLineChart("ch-loss", [{ color: "#f59e0b", data: h.entropy || [] }, { color: "#f87171", data: h.pg_loss || [] }], false);
+  drawScreenOverlay(g, d.ranking || []);
   drawMap(d.explored_points || [], d.entities || [], d.ranking || [], g.map_name || "");
 
   const rk = d.ranking || [];
