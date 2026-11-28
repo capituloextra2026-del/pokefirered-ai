@@ -167,12 +167,14 @@ DEFAULT_WEIGHTS: Dict[str, float] = {
     "dialog_global": 1.0,
     "dialog_repeat": -0.15,
     "story_pokedex": 20.0,
+    "story_first_pokemon": 25.0,
     "story_boots": 10.0,
     "story_money": 0.002,
     "save_game": 8.0,
     "save_cooldown_s": 120.0,
     "cutscene_event": 12.0,
     "coord_event": 8.0,
+    "event_approach_mult": 0.40,
     "trainer_battle_start": 15.0,
     # Pokémon, XP & Captura
     "mon_seen": 3.0,
@@ -247,6 +249,7 @@ class RewardTracker:
     triggered_milestones: Set[str] = field(default_factory=set)
     seen_cutscenes: Set[Tuple[int, int]] = field(default_factory=set)
     seen_coord_events: Set[Tuple[int, int, int, int]] = field(default_factory=set)
+    best_event_dist_by_map: Dict[Tuple[int, int], int] = field(default_factory=dict)
     seen_trainer_battles: Set[Tuple[int, int, int, int]] = field(default_factory=set)
     last_in_battle: int = 0
     cur_map_id: Tuple[int, int] = (-1, -1)
@@ -277,6 +280,7 @@ class RewardTracker:
         self.triggered_milestones.clear()
         self.seen_cutscenes.clear()
         self.seen_coord_events.clear()
+        self.best_event_dist_by_map.clear()
         self.seen_trainer_battles.clear()
         self.last_in_battle = obs["in_battle"]
         self.cur_map_id = (obs["map_group"], obs["map_num"])
@@ -359,13 +363,27 @@ class RewardTracker:
                 self.seen_cutscenes.add(cur_map)
                 parts["story"] += w["cutscene_event"] * area_mult
 
-        # Gatilho/colisor de evento acionado (coordEvent kind=4 em X, Y)
+        # Gatilho/colisor de evento acionado (coordEvent kind=4 em X, Y) + mesh de aproximação anti-exploit
+        ev_dists = []
         for ent in obs.get("entities", []):
-            if ent.get("kind") == 4 and ent.get("x") == obs["x"] and ent.get("y") == obs["y"]:
-                if pos not in self.seen_coord_events:
-                    self.seen_coord_events.add(pos)
-                    parts["story"] += w.get("coord_event", 8.0) * area_mult
-                break
+            if ent.get("kind") == 4:
+                ex, ey = ent.get("x", 0), ent.get("y", 0)
+                epos = (cur_map[0], cur_map[1], ex, ey)
+                if ex == obs["x"] and ey == obs["y"]:
+                    if pos not in self.seen_coord_events:
+                        self.seen_coord_events.add(pos)
+                        parts["story"] += w.get("coord_event", 8.0) * area_mult
+                elif epos not in self.seen_coord_events:
+                    ev_dists.append(abs(obs["x"] - ex) + abs(obs["y"] - ey))
+        ev_mult = w.get("event_approach_mult", 0.40)
+        if ev_dists and ev_mult != 0.0 and not obs["in_battle"]:
+            d_ev = min(ev_dists)
+            prev_ev = self.best_event_dist_by_map.get(cur_map)
+            if prev_ev is None:
+                self.best_event_dist_by_map[cur_map] = d_ev
+            elif d_ev < prev_ev:
+                parts["story"] += (prev_ev - d_ev) * ev_mult * area_mult
+                self.best_event_dist_by_map[cur_map] = d_ev
 
         # Penalidade ao andar em direção a uma parede (ações 4=↑, 5=↓, 6=←, 7=→ contra adj_tiles[d]==1)
         if 4 <= action <= 7 and obs["player_free"] and not obs["in_battle"] and not obs["dialog_active"] and pos == self.last_pos:
