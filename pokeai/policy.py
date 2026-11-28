@@ -61,7 +61,7 @@ def _pool_1d(t: torch.Tensor, k: int) -> List[float]:
 
 
 class FireRedPolicy(nn.Module):
-    def __init__(self, frame_stack: int = 3, state_dim: int = STATE_DIM, num_actions: int = NUM_ACTIONS):
+    def __init__(self, frame_stack: int = 4, state_dim: int = STATE_DIM, num_actions: int = NUM_ACTIONS):
         super().__init__()
         self.cnn = nn.Sequential(
             nn.Conv2d(frame_stack, 16, kernel_size=8, stride=4),

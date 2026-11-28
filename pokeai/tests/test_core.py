@@ -65,7 +65,7 @@ def test_gae_reference():
 
 def test_policy_forward_and_ppo_step():
     pol = FireRedPolicy()
-    frames = torch.zeros((4, 3, 80, 120), dtype=torch.float32)
+    frames = torch.zeros((4, 4, 80, 120), dtype=torch.float32)
     states = torch.stack([torch.as_tensor(encode_state_vector(_fake_obs())) for _ in range(4)])
     logits, val, acts = pol(frames, states, capture=True)
     assert logits.shape == (4, 9) and val.shape == (4,)

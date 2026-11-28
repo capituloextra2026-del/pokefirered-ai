@@ -7,7 +7,26 @@ from typing import Dict, Optional, Tuple
 import numpy as np
 
 from .policy import ACTION_KEYS, NUM_ACTIONS, encode_state_vector
-from .rewards import STAGES, RewardTracker
+from .rewards import MAP_PALLET, MAP_WAYPOINTS, STAGES, RewardTracker
+
+
+def make_visited_map_channel(obs: dict, visited_tiles: set, stage: int) -> np.ndarray:
+    """Canal espacial 80x120 com todos os tiles já andados no mapa atual + posição + saída."""
+    ch = np.zeros((80, 120), dtype=np.float32)
+    mg, mn = obs["map_group"], obs["map_num"]
+    # Escala fixa de 2x2 pixels por tile (cobre mapas de até 60x40 tiles inteiros!)
+    for (g, n, tx, ty) in visited_tiles:
+        if g == mg and n == mn and 0 <= tx < 60 and 0 <= ty < 40:
+            ch[ty * 2 : ty * 2 + 2, tx * 2 : tx * 2 + 2] = 0.55
+    wp = MAP_WAYPOINTS.get((mg, mn))
+    if stage == 2 and (mg, mn) == MAP_PALLET:
+        wp = (16, 13)
+    if wp is not None and 0 <= wp[0] < 60 and 0 <= wp[1] < 40:
+        ch[wp[1] * 2 : wp[1] * 2 + 2, wp[0] * 2 : wp[0] * 2 + 2] = 0.85
+    px, py = obs["x"], obs["y"]
+    if 0 <= px < 60 and 0 <= py < 40:
+        ch[py * 2 : py * 2 + 2, px * 2 : px * 2 + 2] = 1.0
+    return ch
 
 CMD_STEP = 1
 CMD_SAVE_CKPT = 3
@@ -107,9 +126,12 @@ class FireRedEnv:
     def _start_proc(self) -> None:
         self.close()
         os.makedirs(self.workdir, exist_ok=True)
+        env = dict(os.environ)
+        env["PFR_HANG_EXIT"] = "1"
         self.proc = subprocess.Popen(
             [self.exe_path, "--agent"],
             cwd=self.workdir,
+            env=env,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
@@ -163,7 +185,8 @@ class FireRedEnv:
         self.stack.clear()
         for _ in range(self.frame_stack):
             self.stack.append(g)
-        return np.stack(list(self.stack), axis=0), encode_state_vector(obs), obs
+        vmap = make_visited_map_channel(obs, self.tracker.visited_tiles, self.stage)
+        return np.stack(list(self.stack) + [vmap], axis=0), encode_state_vector(obs), obs
 
     def step(self, action: int, want_rgb: bool = False):
         keys = ACTION_KEYS[int(action) % NUM_ACTIONS]
@@ -174,7 +197,8 @@ class FireRedEnv:
         done = goal or (self.step_count >= self.max_steps)
         g = obs["screen_gray"].astype(np.float32) / 255.0
         self.stack.append(g)
-        frames_arr = np.stack(list(self.stack), axis=0)
+        vmap = make_visited_map_channel(obs, self.tracker.visited_tiles, self.stage)
+        frames_arr = np.stack(list(self.stack) + [vmap], axis=0)
         state_vec = encode_state_vector(obs)
         info = {
             "obs": obs,

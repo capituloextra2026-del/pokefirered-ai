@@ -53,7 +53,14 @@ def run_showcase_loop(
             st = torch.as_tensor(state[None], dtype=torch.float32, device=device)
             action, _, _, acts = policy.act(ft, st, deterministic=dash.deterministic, capture=True)
             act_i = int(action.item())
-            frames, state, rew, done, info = env.step(act_i, want_rgb=True)
+            try:
+                frames, state, rew, done, info = env.step(act_i, want_rgb=True)
+            except (EOFError, BrokenPipeError, OSError):
+                env._start_proc()
+                frames, state, obs = env.reset()
+                cur_map = (obs["map_group"], obs["map_num"])
+                explored = [(obs["x"], obs["y"])]
+                continue
             obs = info["obs"]
             if info["rgb"] is not None:
                 dash.update_frame(info["rgb"])
@@ -153,7 +160,7 @@ def main():
             for _e in vec.envs:
                 _e.max_steps = dash.max_steps
 
-            buf_f = np.zeros((T, N, 3, 80, 120), dtype=np.float32)
+            buf_f = np.zeros((T, N, 4, 80, 120), dtype=np.float32)
             buf_s = np.zeros((T, N, states.shape[1]), dtype=np.float32)
             buf_a = np.zeros((T, N), dtype=np.int64)
             buf_lp = np.zeros((T, N), dtype=np.float32)
@@ -189,7 +196,7 @@ def main():
 
             adv, ret = compute_gae(buf_r, buf_v, buf_d, last_v_np)
             batch = {
-                "frames": buf_f.reshape(-1, 3, 80, 120),
+                "frames": buf_f.reshape(-1, 4, 80, 120),
                 "states": buf_s.reshape(-1, states.shape[1]),
                 "actions": buf_a.reshape(-1),
                 "log_probs": buf_lp.reshape(-1),

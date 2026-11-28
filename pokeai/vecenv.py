@@ -26,7 +26,12 @@ class VecFireRedEnv:
     def step(self, actions: np.ndarray):
         def _one(args):
             env, act = args
-            f, s, r, d, info = env.step(int(act))
+            try:
+                f, s, r, d, info = env.step(int(act))
+            except (EOFError, BrokenPipeError, OSError):
+                env._start_proc()
+                f, s, obs = env.reset()
+                return f, s, -1.0, True, {"obs": obs, "ep_return": env.ep_return, "goal": False, "recovered": True}
             if d:
                 final_ret = info["ep_return"]
                 final_goal = info["goal"]
