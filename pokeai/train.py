@@ -9,7 +9,13 @@ import torch
 
 from .dashboard.server import DashboardState, start_dashboard_server
 from .env import FireRedEnv
-from .policy import ACTION_NAMES, FireRedPolicy
+from .policy import (
+    ACTION_NAMES,
+    DEFAULT_SENSOR_TOGGLES,
+    FRAME_CHANNELS,
+    FireRedPolicy,
+    type_effectiveness,
+)
 from .ppo import PPOTrainer, compute_gae
 from .rewards import DEFAULT_WEIGHTS, STAGES, exp_curve_info, map_label
 from .vecenv import VecFireRedEnv
@@ -39,7 +45,7 @@ def run_showcase_loop(
     stop_evt: threading.Event,
     work_dir: str,
 ):
-    """Processo dedicado que roda a melhor política em tempo real com RGB + ativações."""
+    """Processo dedicado que roda a melhor política em tempo real com RGB + ativações + sensores."""
     env = FireRedEnv(exe_path, ckpt_path, stage=stage, frameskip=frameskip, workdir=work_dir)
     try:
         frames, state, obs = env.reset()
@@ -56,6 +62,7 @@ def run_showcase_loop(
                 ft = torch.as_tensor(frames[None], dtype=torch.float32, device=device)
                 st = torch.as_tensor(state[None], dtype=torch.float32, device=device)
                 with policy_lock:
+                    policy.set_sensor_toggles(dash.sensor_toggles)
                     action, _, _, acts = policy.act(ft, st, deterministic=dash.deterministic, capture=True)
                 act_i = int(action.item())
                 frames, state, rew, done, info = env.step(act_i, want_rgb=True)
@@ -81,6 +88,13 @@ def run_showcase_loop(
                 if len(explored) > 250:
                     explored.pop(0)
             party_rich = [{**p, **exp_curve_info(p["species"], p["level"], p["exp"])} for p in obs["party"]]
+            et1, et2 = obs.get("enemy_type1", 255), obs.get("enemy_type2", 255)
+            moves_rich = []
+            for mv in obs.get("active_moves", []):
+                if mv["move_id"] > 0:
+                    eff = type_effectiveness(mv["type"], et1, et2) if obs["in_battle"] else 1.0
+                    moves_rich.append({**mv, "eff": eff})
+            lg = obs.get("local_grid")
             dash.update_payload(
                 action_name=ACTION_NAMES[act_i],
                 step_reward=rew,
@@ -89,14 +103,27 @@ def run_showcase_loop(
                 activations=acts,
                 explored_points=list(explored),
                 entities=obs.get("entities", []),
+                local_grid=lg.tolist() if lg is not None else [],
                 game={
                     "map_name": map_label(obs["map_group"], obs["map_num"]),
                     "x": obs["x"],
                     "y": obs["y"],
+                    "facing": obs.get("facing_name", "—"),
+                    "map_conn_mask": obs.get("map_conn_mask", 0),
                     "adj_names": obs.get("adj_names", ["—", "—", "—", "—"]),
                     "badges": bin(obs["badges"]).count("1"),
                     "money": obs["money"],
                     "in_battle": obs["in_battle"],
+                    "battle_flags": obs.get("battle_flags", 0),
+                    "battle_action_cursor": obs.get("battle_action_cursor", 0),
+                    "battle_move_cursor": obs.get("battle_move_cursor", 0),
+                    "pokeballs": obs.get("pokeballs_count", 0),
+                    "potions": obs.get("potions_count", 0),
+                    "heals": obs.get("status_heals_count", 0),
+                    "hm_count": bin(obs.get("hm_mask", 0)).count("1"),
+                    "dex_seen": obs.get("dex_seen", 0),
+                    "dex_caught": obs.get("dex_caught", 0),
+                    "active_moves": moves_rich,
                     "party": party_rich,
                 },
             )
@@ -112,7 +139,7 @@ def main():
     ap = argparse.ArgumentParser(description="Treino PPO + Painel Web para Pokémon FireRed Nativo")
     ap.add_argument("--exe", default=default_exe_path())
     ap.add_argument("--stage", type=int, default=1)
-    ap.add_argument("--envs", type=int, default=6)
+    ap.add_argument("--envs", type=int, default=0, help="Simulações paralelas (0 = retomar do checkpoint ou 6)")
     ap.add_argument("--frameskip", type=int, default=24)
     ap.add_argument("--rollout", type=int, default=64)
     ap.add_argument("--total-steps", type=int, default=200000)
@@ -146,27 +173,82 @@ def main():
             prior_elapsed = float(saved_blob.get("elapsed_s", 0.0))
         except Exception:
             saved_blob = None
-    policy = FireRedPolicy(cnn_dim=cnn_init, mlp_dims=mlp_dims_init)
-    if saved_blob is not None:
+
+    policy = FireRedPolicy(frame_stack=FRAME_CHANNELS, cnn_dim=cnn_init, mlp_dims=mlp_dims_init)
+    if saved_blob is not None and "state_dict" in saved_blob:
         try:
-            policy.load_state_dict(saved_blob["state_dict"])
-            print(f"[pokeai] Pesos retomados de {autosave_path} (CNN={cnn_init}, MLPs={mlp_dims_init}, steps={total_steps})")
-        except Exception:
+            mode = policy.load_compatible_state_dict(saved_blob["state_dict"])
+            print(f"[pokeai] Pesos retomados ({mode}) de {autosave_path} (CNN={cnn_init}, MLPs={mlp_dims_init}, steps={total_steps})")
+        except Exception as exc:
+            print(f"[pokeai] Aviso ao carregar pesos antigos ({exc}); iniciando pesos novos.")
             total_steps = 0
             prior_elapsed = 0.0
+
     trainer = PPOTrainer(policy, device=device)
 
     dash = DashboardState()
     dash.max_steps = int(saved_blob.get("max_steps", stage_cfg["max_steps"])) if saved_blob else stage_cfg["max_steps"]
+    init_envs = args.envs if args.envs > 0 else (int(saved_blob.get("num_envs", 6)) if saved_blob else 6)
+    dash.num_envs = max(1, min(12, init_envs))
     dash.reward_weights = dict(DEFAULT_WEIGHTS)
     if saved_blob and isinstance(saved_blob.get("reward_weights"), dict):
         dash.reward_weights.update(saved_blob["reward_weights"])
-    dash.update_payload(stage=args.stage, stage_name=stage_cfg["name"], device=dev_label, reward_weights=dict(dash.reward_weights))
+    dash.sensor_toggles = dict(DEFAULT_SENSOR_TOGGLES)
+    if saved_blob and isinstance(saved_blob.get("sensor_toggles"), dict):
+        for k, v in saved_blob["sensor_toggles"].items():
+            if k in dash.sensor_toggles:
+                dash.sensor_toggles[k] = bool(v)
+    policy.set_sensor_toggles(dash.sensor_toggles)
+
+    policy_lock = threading.Lock()
+    save_lock = threading.Lock()
+    t0 = time.time()
+    base_saved_steps = total_steps
+
+    def _save_full(target_path: str) -> None:
+        with save_lock:
+            cur_elapsed = prior_elapsed + (time.time() - t0)
+            with policy_lock:
+                sd = {k: v.detach().cpu() for k, v in policy.state_dict().items()}
+                cnn_d = policy.cnn_dim
+                mlps_d = list(policy.mlp_dims)
+            with dash.lock:
+                rw = dict(dash.reward_weights)
+                stog = dict(dash.sensor_toggles)
+                ms = dash.max_steps
+                ne = dash.num_envs
+            tmp_pt = target_path + ".tmp"
+            torch.save({
+                "state_dict": sd,
+                "cnn": cnn_d,
+                "mlp_dims": mlps_d,
+                "total_steps": total_steps,
+                "elapsed_s": round(cur_elapsed, 1),
+                "max_steps": ms,
+                "num_envs": ne,
+                "reward_weights": rw,
+                "sensor_toggles": stog,
+            }, tmp_pt)
+            os.replace(tmp_pt, target_path)
+
+    def _on_cfg_change() -> None:
+        with policy_lock:
+            policy.set_sensor_toggles(dash.sensor_toggles)
+        _save_full(autosave_path)
+
+    dash.on_config_change = _on_cfg_change
+    dash.update_payload(
+        stage=args.stage,
+        stage_name=stage_cfg["name"],
+        device=dev_label,
+        reward_weights=dict(dash.reward_weights),
+        sensor_toggles=dict(dash.sensor_toggles),
+        num_envs=dash.num_envs,
+    )
     srv = start_dashboard_server(dash, port=args.port)
-    print(f"[pokeai] Painel web ativo em http://127.0.0.1:{args.port} | device={dev_label}")
+    print(f"[pokeai] Painel web ativo em http://127.0.0.1:{args.port} | device={dev_label} | envs={dash.num_envs}")
 
     stop_evt = threading.Event()
-    policy_lock = threading.Lock()
     show_thread = threading.Thread(
         target=run_showcase_loop,
         args=(args.exe, ckpt_path, args.stage, args.frameskip, policy, policy_lock, device, dash, stop_evt, os.path.join(run_dir, "showcase")),
@@ -174,10 +256,9 @@ def main():
     )
     show_thread.start()
 
-    vec = VecFireRedEnv(args.envs, args.exe, ckpt_path, stage=args.stage, frameskip=args.frameskip, work_root=os.path.join(run_dir, "envs"))
+    vec = VecFireRedEnv(dash.num_envs, args.exe, ckpt_path, stage=args.stage, frameskip=args.frameskip, work_root=os.path.join(run_dir, "envs"))
     frames, states, _ = vec.reset()
-    T, N = args.rollout, args.envs
-    t0 = time.time()
+    T = args.rollout
     recent_returns = []
     hist_steps, hist_ret, hist_pg, hist_ent = [], [], [], []
 
@@ -188,12 +269,21 @@ def main():
             if dash.paused:
                 time.sleep(0.1)
                 continue
+
+            # Resize dinâmico do número de simulações paralelas
+            if dash.num_envs != vec.num_envs:
+                frames, states = vec.resize(dash.num_envs, frames, states)
+                _save_full(autosave_path)
+
+            N = vec.num_envs
             for _e in vec.envs:
                 _e.max_steps = dash.max_steps
                 if dash.reward_weights:
                     _e.tracker.weights.update(dash.reward_weights)
+            with policy_lock:
+                policy.set_sensor_toggles(dash.sensor_toggles)
 
-            buf_f = np.zeros((T, N, 4, 80, 120), dtype=np.float32)
+            buf_f = np.zeros((T, N, FRAME_CHANNELS, 80, 120), dtype=np.float32)
             buf_s = np.zeros((T, N, states.shape[1]), dtype=np.float32)
             buf_a = np.zeros((T, N), dtype=np.int64)
             buf_lp = np.zeros((T, N), dtype=np.float32)
@@ -206,7 +296,8 @@ def main():
                 buf_s[t] = states
                 ft = torch.as_tensor(frames, dtype=torch.float32, device=device)
                 st = torch.as_tensor(states, dtype=torch.float32, device=device)
-                act, lp, val, _ = policy.act(ft, st)
+                with policy_lock:
+                    act, lp, val, _ = policy.act(ft, st)
                 act_np = act.cpu().numpy()
                 buf_a[t] = act_np
                 buf_lp[t] = lp.cpu().numpy()
@@ -221,25 +312,27 @@ def main():
                         recent_returns.append(inf["episode_end_return"])
 
             with torch.no_grad():
-                _, last_v, _ = policy(
-                    torch.as_tensor(frames, dtype=torch.float32, device=device),
-                    torch.as_tensor(states, dtype=torch.float32, device=device),
-                )
+                with policy_lock:
+                    _, last_v, _ = policy(
+                        torch.as_tensor(frames, dtype=torch.float32, device=device),
+                        torch.as_tensor(states, dtype=torch.float32, device=device),
+                    )
                 last_v_np = last_v.cpu().numpy()
 
             adv, ret = compute_gae(buf_r, buf_v, buf_d, last_v_np)
             batch = {
-                "frames": buf_f.reshape(-1, 4, 80, 120),
+                "frames": buf_f.reshape(-1, FRAME_CHANNELS, 80, 120),
                 "states": buf_s.reshape(-1, states.shape[1]),
                 "actions": buf_a.reshape(-1),
                 "log_probs": buf_lp.reshape(-1),
                 "advantages": adv.reshape(-1),
                 "returns": ret.reshape(-1),
             }
-            stats = trainer.update(batch)
+            with policy_lock:
+                stats = trainer.update(batch)
             session_elapsed = time.time() - t0
             total_elapsed = prior_elapsed + session_elapsed
-            sps = (total_steps - (saved_blob.get("total_steps", 0) if saved_blob else 0)) / max(session_elapsed, 1e-6)
+            sps = (total_steps - base_saved_steps) / max(session_elapsed, 1e-6)
             mean_ret = float(np.mean(recent_returns[-20:])) if recent_returns else float(np.mean([e.ep_return for e in vec.envs]))
 
             hist_steps.append(total_steps)
@@ -262,7 +355,6 @@ def main():
             ranking.sort(key=lambda r: r["ret"], reverse=True)
             best_env = ranking[0]["id"] if ranking else 0
 
-            # Agrega lugares/mapas, NPCs, espécies encontradas e capturadas únicos
             discovered = {}
             all_npcs, all_seen, all_caught = set(), set(), set()
             for e in vec.envs:
@@ -289,19 +381,6 @@ def main():
             with open(metrics_path, "a", encoding="utf-8") as mf:
                 mf.write(json.dumps({"steps": total_steps, "sps": round(sps, 1), "mean_return": round(mean_ret, 3), **stats}) + "\n")
 
-            def _save_full(target_path: str) -> None:
-                tmp_pt = target_path + ".tmp"
-                torch.save({
-                    "state_dict": policy.state_dict(),
-                    "cnn": policy.cnn_dim,
-                    "mlp_dims": list(policy.mlp_dims),
-                    "total_steps": total_steps,
-                    "elapsed_s": round(total_elapsed, 1),
-                    "max_steps": dash.max_steps,
-                    "reward_weights": dict(dash.reward_weights),
-                }, tmp_pt)
-                os.replace(tmp_pt, target_path)
-
             if dash.resize_queue:
                 with dash.lock:
                     reqs = list(dash.resize_queue)
@@ -318,14 +397,13 @@ def main():
                     trainer.optimizer = torch.optim.Adam(policy.parameters(), lr=3e-4, eps=1e-5)
                 _save_full(autosave_path)
 
-            # Auto-save atômico completo (pesos + cronômetro + arquitetura + tempo ep + 29 pesos)
             _save_full(autosave_path)
 
             if dash.save_requested:
                 _save_full(os.path.join(run_dir, f"policy_{total_steps}.pt"))
                 dash.save_requested = False
 
-        torch.save(policy.state_dict(), os.path.join(run_dir, "policy_final.pt"))
+        _save_full(os.path.join(run_dir, "policy_final.pt"))
         print(f"[pokeai] Treino concluído: {total_steps} passos em {time.time()-t0:.1f}s ({total_steps/max(time.time()-t0,1e-6):.1f} pass/s)")
     finally:
         stop_evt.set()

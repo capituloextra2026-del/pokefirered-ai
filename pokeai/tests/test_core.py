@@ -1,53 +1,74 @@
-"""Testes unitários do protocolo, recompensas anti-exploit, GAE e PPO."""
+"""Testes unitários do protocolo v2, efetividade Gen 3, sensores modulares, migração de pesos, GAE e PPO."""
 import numpy as np
 import torch
 
-from pokeai.policy import FireRedPolicy, encode_state_vector
+from pokeai.env import OBS_STRUCT_SIZE, make_local_grid_channel, parse_obs
+from pokeai.policy import (
+    FRAME_CHANNELS,
+    STATE_DIM,
+    FireRedPolicy,
+    encode_state_vector,
+    type_effectiveness,
+)
 from pokeai.ppo import PPOTrainer, compute_gae
 from pokeai.rewards import MAP_BEDROOM_2F, MAP_HOUSE_1F, MAP_PALLET, RewardTracker
 
 
 def _fake_obs(mg=4, mn=1, x=3, y=3, party_count=0, level=0, hp=20, max_hp=20, exp=0, badges=0,
-              dialog=0, in_battle=0, enemy_hp=0, enemy_max_hp=0, money=3000, flags=0):
+              dialog=0, in_battle=0, enemy_hp=0, enemy_max_hp=0, money=3000, flags=0, menu_state=0):
     party = [{"species": 4, "level": level, "hp": hp, "max_hp": max_hp, "exp": exp}] if party_count else []
     return {
-        "frame": 1, "map_group": mg, "map_num": mn, "x": x, "y": y, "facing": 0,
-        "in_battle": in_battle, "dialog_active": dialog, "menu_state": 0, "player_free": 1,
+        "frame": 1, "map_group": mg, "map_num": mn, "x": x, "y": y, "facing": 2,
+        "in_battle": in_battle, "dialog_active": dialog, "menu_state": menu_state, "player_free": 1,
         "badges": badges, "money": money, "party_count": party_count, "party": party,
         "enemy_species": 19 if in_battle else 0, "enemy_level": 3 if in_battle else 0,
         "enemy_hp": enemy_hp, "enemy_max_hp": enemy_max_hp,
-        "flags_bitmap": flags, "screen_gray": np.zeros((80, 120), dtype=np.uint8),
+        "flags_bitmap": flags, "entities": [], "adj_tiles": [0, 1, 0, 2],
+        "local_grid": np.zeros(121, dtype=np.uint8),
+        "screen_gray": np.zeros((80, 120), dtype=np.uint8),
     }
+
+
+def test_obs_v2_size_and_parse():
+    assert OBS_STRUCT_SIZE == 9954
+    obs = parse_obs(bytes(OBS_STRUCT_SIZE))
+    assert obs["local_grid"].shape == (121,)
+    assert len(obs["active_moves"]) == 4
+    ch4 = make_local_grid_channel(obs)
+    assert ch4.shape == (80, 120) and ch4[1 + 5 * 7, 21 + 5 * 7] == 1.0
+
+
+def test_gen3_type_effectiveness():
+    assert type_effectiveness(11, 5, 4) == 4.0   # Water vs Rock/Ground = 4x
+    assert type_effectiveness(0, 7, 255) == 0.0  # Normal vs Ghost = 0x
+    assert type_effectiveness(10, 12, 6) == 4.0  # Fire vs Grass/Bug = 4x
+    assert type_effectiveness(13, 4, 255) == 0.0 # Electric vs Ground = 0x
 
 
 def test_rewards_stage1_milestones_and_anti_exploit():
     tr = RewardTracker(stage=1)
     tr.reset(_fake_obs(*MAP_BEDROOM_2F, 3, 3))
-    # Aproximar da escada (10,2) pontua waypoint; voltar NÃO pontua de novo
     _, p1, _ = tr.compute(_fake_obs(*MAP_BEDROOM_2F, 5, 3))
     assert p1["waypoint"] > 0
     _, p_back, _ = tr.compute(_fake_obs(*MAP_BEDROOM_2F, 3, 3))
     assert p_back["waypoint"] == 0.0
     _, p_again, _ = tr.compute(_fake_obs(*MAP_BEDROOM_2F, 5, 3))
-    assert p_again["waypoint"] == 0.0  # anti-farm garantido!
+    assert p_again["waypoint"] == 0.0
 
-    # Diálogo pontua 1x no mesmo tile; repetir no mesmo objeto/NPC perde pontos!
     _, pd1, _ = tr.compute(_fake_obs(*MAP_BEDROOM_2F, 5, 3, dialog=1))
     assert pd1["dialog"] >= 1.49
     tr.compute(_fake_obs(*MAP_BEDROOM_2F, 5, 3, dialog=0))
     _, pd2, _ = tr.compute(_fake_obs(*MAP_BEDROOM_2F, 5, 3, dialog=1))
     assert pd2["dialog"] == -0.15
 
-    # Marcos de mapa
     _, p2, g2 = tr.compute(_fake_obs(*MAP_HOUSE_1F, 2, 2))
     assert p2["milestone"] == 5.0 and not g2
     _, p3, g3 = tr.compute(_fake_obs(*MAP_PALLET, 6, 8))
     assert p3["milestone"] == 10.0 and not g3
 
-    # Combate: dano + KO + EXP + Pokédex
     tr.compute(_fake_obs(*MAP_PALLET, 6, 8, party_count=1, level=5, hp=20, max_hp=20, in_battle=1, enemy_hp=10, enemy_max_hp=10))
     _, pko, _ = tr.compute(_fake_obs(*MAP_PALLET, 6, 8, party_count=1, level=5, hp=20, max_hp=20, exp=50, in_battle=1, enemy_hp=0, enemy_max_hp=10, flags=(1 << 1)))
-    assert pko["battle"] >= 6.5  # 2.5 dano + 4.0 KO
+    assert pko["battle"] >= 6.5
     assert pko["exp_lvl"] > 0
     assert pko["story"] == 20.0
 
@@ -63,15 +84,32 @@ def test_gae_reference():
     assert np.allclose(ret, adv + values)
 
 
-def test_policy_forward_and_ppo_step():
-    pol = FireRedPolicy()
-    frames = torch.zeros((4, 4, 80, 120), dtype=torch.float32)
-    states = torch.stack([torch.as_tensor(encode_state_vector(_fake_obs())) for _ in range(4)])
-    logits, val, acts = pol(frames, states, capture=True)
-    assert logits.shape == (4, 9) and val.shape == (4,)
-    assert len(acts["cnn"]) == 16 and len(acts["probs"]) == 9
+def test_policy_forward_migration_and_sensor_toggles():
+    # Simula checkpoint antigo (4ch, 48dim) -> migra para novo (5ch, 128dim) preservando saída!
+    old_pol = FireRedPolicy(frame_stack=4, state_dim=48, cnn_dim=128, mlp_dims=[256, 128])
+    new_pol = FireRedPolicy(frame_stack=FRAME_CHANNELS, state_dim=STATE_DIM, cnn_dim=128, mlp_dims=[256, 128])
+    mode = new_pol.load_compatible_state_dict(old_pol.state_dict())
+    assert mode == "migrated"
 
-    trainer = PPOTrainer(pol, device=torch.device("cpu"), epochs=1, minibatch_size=4)
+    f4 = torch.randn((2, 4, 80, 120))
+    f5 = torch.cat([f4, torch.zeros((2, 1, 80, 120))], dim=1)
+    s48 = torch.randn((2, 48))
+    s128 = torch.cat([s48, torch.zeros((2, STATE_DIM - 48))], dim=1)
+    with torch.no_grad():
+        l_old, v_old, _ = old_pol(f4, s48)
+        l_new, v_new, _ = new_pol(f5, s128)
+    assert torch.allclose(l_old, l_new, atol=1e-5)
+    assert torch.allclose(v_old, v_new, atol=1e-5)
+
+    # Toggle modular de sensores funciona sem quebrar shapes
+    new_pol.set_sensor_toggles({"local_grid": False, "battle_tactics": False})
+    frames = torch.zeros((4, FRAME_CHANNELS, 80, 120), dtype=torch.float32)
+    states = torch.stack([torch.as_tensor(encode_state_vector(_fake_obs())) for _ in range(4)])
+    logits, val, acts = new_pol(frames, states, capture=True)
+    assert logits.shape == (4, 9) and val.shape == (4,)
+    assert len(acts["probs"]) == 9 and acts["cnn_dim"] == 128
+
+    trainer = PPOTrainer(new_pol, device=torch.device("cpu"), epochs=1, minibatch_size=4)
     out = trainer.update({
         "frames": frames.numpy(),
         "states": states.numpy(),

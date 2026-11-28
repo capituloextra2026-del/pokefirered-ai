@@ -1,4 +1,4 @@
-"""Ambiente Gym-like que conversa com `pokefirered.exe --agent` via pipes binários."""
+"""Ambiente Gym-like que conversa com `pokefirered.exe --agent` via pipes binários (Protocolo v2)."""
 import os
 import struct
 import subprocess
@@ -9,16 +9,18 @@ import numpy as np
 from .policy import ACTION_KEYS, NUM_ACTIONS, encode_state_vector
 from .rewards import MAP_PALLET, MAP_WAYPOINTS, STAGES, RewardTracker
 
+# Valores normalizados na grade local 11x11 (canal 4 da CNN):
+# 0=livre(0.18), 1=parede(0.0), 2=porta(0.95), 3=mato(0.45), 4=água(0.28), 5=pulo(0.58), 6=NPC(0.75), 7=item(0.88)
+_GRID_LUT = np.array([0.18, 0.0, 0.95, 0.45, 0.28, 0.58, 0.75, 0.88], dtype=np.float32)
+
 
 def make_visited_map_channel(obs: dict, visited_tiles: set, stage: int) -> np.ndarray:
-    """Canal espacial 80x120 com todos os tiles já andados no mapa atual + posição + saída."""
+    """Canal espacial 3 (80x120): todos os tiles já andados no mapa atual + entidades + saída."""
     ch = np.zeros((80, 120), dtype=np.float32)
     mg, mn = obs["map_group"], obs["map_num"]
-    # Escala fixa de 2x2 pixels por tile (cobre mapas de até 60x40 tiles inteiros!)
     for (g, n, tx, ty) in visited_tiles:
         if g == mg and n == mn and 0 <= tx < 60 and 0 <= ty < 40:
             ch[ty * 2 : ty * 2 + 2, tx * 2 : tx * 2 + 2] = 0.35
-    # Pessoas/NPCs (0.70), Portas/Escadas (0.85) e Itens no chão (0.92) na visão da CNN
     for ent in obs.get("entities", []):
         ex, ey, ek = ent["x"], ent["y"], ent["kind"]
         if 0 <= ex < 60 and 0 <= ey < 40:
@@ -33,23 +35,81 @@ def make_visited_map_channel(obs: dict, visited_tiles: set, stage: int) -> np.nd
         ch[py * 2 : py * 2 + 2, px * 2 : px * 2 + 2] = 1.0
     return ch
 
+
+def make_local_grid_channel(obs: dict) -> np.ndarray:
+    """Canal espacial 4 (80x120): grade egocêntrica 11x11 (blocos 7x7px centrados no agente)."""
+    ch = np.zeros((80, 120), dtype=np.float32)
+    lg = obs.get("local_grid")
+    if lg is None or len(lg) != 121:
+        return ch
+    grid2d = _GRID_LUT[np.clip(lg, 0, 7)].reshape(11, 11)
+    # 11 * 7 = 77px -> centraliza em 80x120 (y0=1, x0=21)
+    up = np.repeat(np.repeat(grid2d, 7, axis=0), 7, axis=1)
+    ch[1:78, 21:98] = up
+    # Marca o jogador exatamente no centro (bloco [5,5]) com 1.0
+    ch[1 + 5 * 7 : 1 + 6 * 7, 21 + 5 * 7 : 21 + 6 * 7] = 1.0
+    return ch
+
+
+def _quad_unexplored(obs: dict, visited_tiles: set) -> Tuple[float, float, float, float]:
+    """Fração de tiles livres ainda não visitados em N/S/W/E dentro da grade 11x11."""
+    lg = obs.get("local_grid")
+    if lg is None or len(lg) != 121:
+        return (0.0, 0.0, 0.0, 0.0)
+    mg, mn, px, py = obs["map_group"], obs["map_num"], obs["x"], obs["y"]
+    counts = [0, 0, 0, 0]
+    totals = [0, 0, 0, 0]
+    for dy in range(-5, 6):
+        for dx in range(-5, 6):
+            if dx == 0 and dy == 0:
+                continue
+            code = int(lg[(dy + 5) * 11 + (dx + 5)])
+            if code not in (0, 2, 3):  # livre, porta ou mato
+                continue
+            # Classifica no quadrante dominante (0=N, 1=S, 2=W, 3=E)
+            q = (0 if dy < 0 else 1) if abs(dy) >= abs(dx) else (2 if dx < 0 else 3)
+            totals[q] += 1
+            if (mg, mn, px + dx, py + dy) not in visited_tiles:
+                counts[q] += 1
+    return tuple((counts[i] / float(totals[i])) if totals[i] > 0 else 0.0 for i in range(4))
+
+
 CMD_STEP = 1
 CMD_SAVE_CKPT = 3
 CMD_LOAD_CKPT = 4
 CMD_QUIT = 9
 
-# Layout exatamente igual ao #pragma pack(push, 1) de agent_pc.c
-MON_FMT = "<HBHHI"  # 11 bytes
+# Layout exatamente igual ao #pragma pack(push, 1) de agent_pc.c (v2)
+MON_FMT = "<HBHHI"       # 11 bytes
 MON_SIZE = struct.calcsize(MON_FMT)
-ENT_FMT = "<hhB"    # 5 bytes (x, y, kind)
+ENT_FMT = "<hhB"         # 5 bytes (x, y, kind)
 ENT_SIZE = struct.calcsize(ENT_FMT)
-HEADER_FMT = "<IBBhhBBBBBBIB"  # frame..party_count (21 bytes)
-TAIL_FMT = "<HBHHQB"           # enemy_species..flags_bitmap + entity_count (16 bytes)
-ADJ_FMT = "<4B"                # adj_tiles[4] (UP, DOWN, LEFT, RIGHT)
+MOVE_FMT = "<HBBB"       # 5 bytes (move_id, pp, power, type)
+MOVE_SIZE = struct.calcsize(MOVE_FMT)
+HEADER_FMT = "<IBBhhBBBBBBIB"  # 21 bytes
+TAIL_FMT = "<HBHHQB"           # 16 bytes
+ADJ_FMT = "<4B"                # 4 bytes
 ADJ_SIZE = struct.calcsize(ADJ_FMT)
+MAP_GEO_FMT = "<HHBB"          # 6 bytes (map_width, map_height, map_conn_mask, player_elevation)
+LOCAL_GRID_BYTES = 121         # 11 x 11
+BATTLE_HDR_FMT = "<10B"        # 10 bytes (flags, act_cur, mov_cur, active_idx, pt1, pt2, et1, et2, pst, est)
+BAG_DEX_FMT = "<6BHH"          # 10 bytes (balls, pots, heals, key_mask, hm_mask, pstat_mask, dex_seen, dex_caught)
 TILE_KIND_NAMES = ["Livre", "Parede", "Porta/Warp", "Mato", "Água", "Pulo", "NPC", "Item"]
+FACING_NAMES = {0: "—", 1: "↓", 2: "↑", 3: "←", 4: "→"}
 SCREEN_BYTES = 120 * 80
-OBS_STRUCT_SIZE = struct.calcsize(HEADER_FMT) + 6 * MON_SIZE + struct.calcsize(TAIL_FMT) + 16 * ENT_SIZE + ADJ_SIZE + SCREEN_BYTES
+OBS_STRUCT_SIZE = (
+    struct.calcsize(HEADER_FMT)
+    + 6 * MON_SIZE
+    + struct.calcsize(TAIL_FMT)
+    + 16 * ENT_SIZE
+    + ADJ_SIZE
+    + struct.calcsize(MAP_GEO_FMT)
+    + LOCAL_GRID_BYTES
+    + struct.calcsize(BATTLE_HDR_FMT)
+    + 4 * MOVE_SIZE
+    + struct.calcsize(BAG_DEX_FMT)
+    + SCREEN_BYTES
+)
 RGB_BYTES = 240 * 160 * 3
 
 
@@ -89,6 +149,26 @@ def parse_obs(raw: bytes) -> dict:
             entities.append({"x": ex, "y": ey, "kind": ek})
     adj_tiles = list(struct.unpack_from(ADJ_FMT, raw, off))
     off += ADJ_SIZE
+
+    map_width, map_height, map_conn_mask, player_elevation = struct.unpack_from(MAP_GEO_FMT, raw, off)
+    off += struct.calcsize(MAP_GEO_FMT)
+    local_grid = np.frombuffer(raw, dtype=np.uint8, count=LOCAL_GRID_BYTES, offset=off).copy()
+    off += LOCAL_GRID_BYTES
+    (
+        battle_flags, battle_action_cursor, battle_move_cursor, active_party_idx,
+        player_type1, player_type2, enemy_type1, enemy_type2, player_status, enemy_status,
+    ) = struct.unpack_from(BATTLE_HDR_FMT, raw, off)
+    off += struct.calcsize(BATTLE_HDR_FMT)
+    active_moves = []
+    for _ in range(4):
+        mid, pp, pw, mtype = struct.unpack_from(MOVE_FMT, raw, off)
+        off += MOVE_SIZE
+        active_moves.append({"move_id": mid, "pp": pp, "power": pw, "type": mtype})
+    (
+        pokeballs_count, potions_count, status_heals_count,
+        key_items_mask, hm_mask, party_status_mask, dex_seen, dex_caught,
+    ) = struct.unpack_from(BAG_DEX_FMT, raw, off)
+    off += struct.calcsize(BAG_DEX_FMT)
     screen_gray = np.frombuffer(raw, dtype=np.uint8, count=SCREEN_BYTES, offset=off).reshape(80, 120).copy()
     return {
         "frame": frame,
@@ -97,6 +177,7 @@ def parse_obs(raw: bytes) -> dict:
         "x": x,
         "y": y,
         "facing": facing,
+        "facing_name": FACING_NAMES.get(facing, "—"),
         "in_battle": in_battle,
         "dialog_active": dialog_active,
         "menu_state": menu_state,
@@ -113,6 +194,30 @@ def parse_obs(raw: bytes) -> dict:
         "entities": entities,
         "adj_tiles": adj_tiles,
         "adj_names": [TILE_KIND_NAMES[t] if t < len(TILE_KIND_NAMES) else "?" for t in adj_tiles],
+        "map_width": map_width,
+        "map_height": map_height,
+        "map_conn_mask": map_conn_mask,
+        "player_elevation": player_elevation,
+        "local_grid": local_grid,
+        "battle_flags": battle_flags,
+        "battle_action_cursor": battle_action_cursor,
+        "battle_move_cursor": battle_move_cursor,
+        "active_party_idx": active_party_idx,
+        "player_type1": player_type1,
+        "player_type2": player_type2,
+        "enemy_type1": enemy_type1,
+        "enemy_type2": enemy_type2,
+        "player_status": player_status,
+        "enemy_status": enemy_status,
+        "active_moves": active_moves,
+        "pokeballs_count": pokeballs_count,
+        "potions_count": potions_count,
+        "status_heals_count": status_heals_count,
+        "key_items_mask": key_items_mask,
+        "hm_mask": hm_mask,
+        "party_status_mask": party_status_mask,
+        "dex_seen": dex_seen,
+        "dex_caught": dex_caught,
         "screen_gray": screen_gray,
     }
 
@@ -142,6 +247,10 @@ class FireRedEnv:
         self.step_count = 0
         self.ep_return = 0.0
         self.last_obs: Optional[dict] = None
+        self.last_action = 0
+        self.stuck_steps = 0
+        self.steps_since_reward = 0
+        self._prev_pos = (0, 0, 0, 0)
         self._start_proc()
 
     def _start_proc(self) -> None:
@@ -197,30 +306,52 @@ class FireRedEnv:
         self.last_obs = obs
         return obs, rgb
 
+    def _build_ctx(self, obs: dict) -> dict:
+        return {
+            "last_action": self.last_action,
+            "stuck_steps": self.stuck_steps,
+            "steps_since_reward": self.steps_since_reward,
+            "ep_progress": self.step_count / max(1.0, float(self.max_steps)),
+            "quad_unexplored": _quad_unexplored(obs, self.tracker.visited_tiles),
+        }
+
     def reset(self) -> Tuple[np.ndarray, np.ndarray, dict]:
         obs = self.load_checkpoint(self.checkpoint_path)
         self.tracker.reset(obs)
         self.step_count = 0
         self.ep_return = 0.0
+        self.last_action = 0
+        self.stuck_steps = 0
+        self.steps_since_reward = 0
+        self._prev_pos = (obs["map_group"], obs["map_num"], obs["x"], obs["y"])
         g = obs["screen_gray"].astype(np.float32) / 255.0
         self.stack.clear()
         for _ in range(self.frame_stack):
             self.stack.append(g)
         vmap = make_visited_map_channel(obs, self.tracker.visited_tiles, self.stage)
-        return np.stack(list(self.stack) + [vmap], axis=0), encode_state_vector(obs), obs
+        lgrid = make_local_grid_channel(obs)
+        return np.stack(list(self.stack) + [vmap, lgrid], axis=0), encode_state_vector(obs, self._build_ctx(obs)), obs
 
     def step(self, action: int, want_rgb: bool = False):
-        keys = ACTION_KEYS[int(action) % NUM_ACTIONS]
+        act_i = int(action) % NUM_ACTIONS
+        keys = ACTION_KEYS[act_i]
         obs, rgb = self.raw_step(keys, self.frameskip, want_rgb=want_rgb)
         self.step_count += 1
+        self.last_action = act_i
+        cur_pos = (obs["map_group"], obs["map_num"], obs["x"], obs["y"])
+        self.stuck_steps = (self.stuck_steps + 1) if cur_pos == self._prev_pos else 0
+        self._prev_pos = cur_pos
+
         reward, parts, goal = self.tracker.compute(obs)
+        self.steps_since_reward = 0 if reward > 0.05 else (self.steps_since_reward + 1)
         self.ep_return += reward
         done = goal or (self.step_count >= self.max_steps)
         g = obs["screen_gray"].astype(np.float32) / 255.0
         self.stack.append(g)
         vmap = make_visited_map_channel(obs, self.tracker.visited_tiles, self.stage)
-        frames_arr = np.stack(list(self.stack) + [vmap], axis=0)
-        state_vec = encode_state_vector(obs)
+        lgrid = make_local_grid_channel(obs)
+        frames_arr = np.stack(list(self.stack) + [vmap, lgrid], axis=0)
+        state_vec = encode_state_vector(obs, self._build_ctx(obs))
         info = {
             "obs": obs,
             "reward_parts": parts,

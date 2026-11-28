@@ -9,6 +9,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Callable, Dict, Optional
 from PIL import Image
 
+from ..policy import DEFAULT_SENSOR_TOGGLES
+
 STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 
 
@@ -20,9 +22,14 @@ class DashboardState:
         self.follow_best = True
         self.pinned_env = 0
         self.save_requested = False
+        self.config_dirty = False
+        self.config_rev = 1
+        self.on_config_change: Optional[Callable[[], None]] = None
         self.resize_queue = []
         self.max_steps = 400
-        self.reward_weights = {}
+        self.num_envs = 6
+        self.reward_weights: Dict[str, float] = {}
+        self.sensor_toggles: Dict[str, bool] = dict(DEFAULT_SENSOR_TOGGLES)
         self.frame_b64 = ""
         self.payload: Dict[str, Any] = {
             "stage": 1,
@@ -33,13 +40,18 @@ class DashboardState:
             "device": "cpu",
             "paused": False,
             "deterministic": False,
+            "max_steps": 400,
+            "num_envs": 6,
+            "config_rev": 1,
+            "reward_weights": {},
+            "sensor_toggles": dict(DEFAULT_SENSOR_TOGGLES),
             "best_env": 0,
             "action_name": "NADA",
             "step_reward": 0.0,
             "ep_return": 0.0,
             "reward_parts": {},
-            "game": {"map_name": "—", "x": 0, "y": 0, "badges": 0, "money": 0, "in_battle": 0, "party": []},
-            "activations": {"input_state": [0]*12, "cnn": [0]*16, "mlp1": [0]*16, "mlp2": [0]*12, "probs": [0]*9, "value": 0.0},
+            "game": {"map_name": "—", "x": 0, "y": 0, "facing": "—", "badges": 0, "money": 0, "in_battle": 0, "party": []},
+            "activations": {"input_state": [0]*12, "cnn": [0]*16, "mlp_dims": [256, 128], "mlps": [], "probs": [0]*9, "value": 0.0},
             "history": {"steps": [], "mean_return": [], "pg_loss": [], "entropy": []},
             "explored_points": [],
             "ranking": [],
@@ -59,6 +71,10 @@ class DashboardState:
             self.payload["paused"] = self.paused
             self.payload["deterministic"] = self.deterministic
             self.payload["max_steps"] = self.max_steps
+            self.payload["num_envs"] = self.num_envs
+            self.payload["config_rev"] = self.config_rev
+            self.payload["reward_weights"] = dict(self.reward_weights)
+            self.payload["sensor_toggles"] = dict(self.sensor_toggles)
 
     def snapshot_json(self) -> str:
         with self.lock:
@@ -108,6 +124,7 @@ def start_dashboard_server(state: DashboardState, host: str = "127.0.0.1", port:
                 n = int(self.headers.get("Content-Length", "0"))
                 raw = self.rfile.read(n) if n > 0 else b"{}"
                 cmd = json.loads(raw.decode("utf-8"))
+                cfg_changed = False
                 with state.lock:
                     if "paused" in cmd:
                         state.paused = bool(cmd["paused"])
@@ -127,12 +144,35 @@ def start_dashboard_server(state: DashboardState, host: str = "127.0.0.1", port:
                         state.follow_best = True
                     if "max_steps" in cmd:
                         state.max_steps = max(20, min(10000, int(cmd["max_steps"])))
+                        cfg_changed = True
+                    if "num_envs" in cmd:
+                        state.num_envs = max(1, min(12, int(cmd["num_envs"])))
+                        cfg_changed = True
                     if "reward_weights" in cmd and isinstance(cmd["reward_weights"], dict):
                         for k, v in cmd["reward_weights"].items():
                             try:
                                 state.reward_weights[str(k)] = float(v)
                             except (TypeError, ValueError):
                                 pass
+                        cfg_changed = True
+                    if "sensor_toggles" in cmd and isinstance(cmd["sensor_toggles"], dict):
+                        for k, v in cmd["sensor_toggles"].items():
+                            if str(k) in state.sensor_toggles:
+                                state.sensor_toggles[str(k)] = bool(v)
+                        cfg_changed = True
+                    if cfg_changed:
+                        state.config_dirty = True
+                        state.config_rev += 1
+                        state.payload["max_steps"] = state.max_steps
+                        state.payload["num_envs"] = state.num_envs
+                        state.payload["config_rev"] = state.config_rev
+                        state.payload["reward_weights"] = dict(state.reward_weights)
+                        state.payload["sensor_toggles"] = dict(state.sensor_toggles)
+                if cfg_changed and state.on_config_change is not None:
+                    try:
+                        state.on_config_change()
+                    except Exception:
+                        pass
                 self._send(200, b'{"ok":true}', "application/json")
             else:
                 self._send(404, b"Not Found", "text/plain")

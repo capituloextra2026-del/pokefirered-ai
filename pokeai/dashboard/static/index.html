@@ -13,27 +13,28 @@
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body { background: radial-gradient(circle at 20% 0%, #0f1b38 0%, var(--bg) 55%);
     color: var(--fg); font-family: "Segoe UI", system-ui, -apple-system, sans-serif; font-size: 13px; padding: 12px; }
-  .topbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+  .topbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
     background: linear-gradient(90deg, #111c33, #0f172a); border: 1px solid #263554;
-    border-radius: 10px; padding: 10px 16px; margin-bottom: 12px; box-shadow: 0 4px 20px rgba(0,0,0,0.35); }
+    border-radius: 10px; padding: 10px 14px; margin-bottom: 12px; box-shadow: 0 4px 20px rgba(0,0,0,0.35); }
   .topbar .title { font-weight: 700; font-size: 15px; display: flex; align-items: center; gap: 10px; letter-spacing: 0.2px; }
   .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 10px var(--ok); animation: pulse 1.6s infinite; }
   @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.45} }
-  .stats { display: flex; flex-wrap: wrap; gap: 16px; font-family: Consolas, monospace; color: var(--muted); font-size: 12.5px; }
+  .stats { display: flex; flex-wrap: wrap; gap: 14px; font-family: Consolas, monospace; color: var(--muted); font-size: 12.5px; }
   .stats strong { color: var(--fg); }
-  .btns { display: flex; align-items: center; gap: 8px; }
+  .btns { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
   button { background: #1e293b; color: var(--fg); border: 1px solid #334155; border-radius: 6px;
-    padding: 5px 11px; cursor: pointer; font-weight: 600; font-size: 12px; transition: all 0.15s; }
+    padding: 5px 10px; cursor: pointer; font-weight: 600; font-size: 12px; transition: all 0.15s; }
   button:hover { border-color: var(--cyan); background: #263550; }
   button.primary { background: linear-gradient(135deg, #ef4444, #dc2626); border-color: #ef4444; }
   button.primary:hover { filter: brightness(1.1); }
-  .grid3 { display: grid; grid-template-columns: 370px 1fr 310px; gap: 12px; margin-bottom: 12px; }
+  .grid3 { display: grid; grid-template-columns: 370px 1fr 325px; gap: 12px; margin-bottom: 12px; }
   .grid3b { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; margin-bottom: 12px; }
-  @media (max-width: 1180px) { .grid3, .grid3b { grid-template-columns: 1fr; } }
+  .grid2 { display: grid; grid-template-columns: 1fr 310px; gap: 12px; margin-bottom: 12px; }
+  @media (max-width: 1180px) { .grid3, .grid3b, .grid2 { grid-template-columns: 1fr; } }
   .card { background: linear-gradient(180deg, var(--card2), var(--card)); border: 1px solid var(--border);
     border-radius: 10px; padding: 12px; box-shadow: 0 4px 16px rgba(0,0,0,0.28); }
   .card h2 { font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.8px; color: var(--muted);
-    margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; }
+    margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
   #screen { width: 100%; aspect-ratio: 3/2; image-rendering: pixelated; background: #000;
     border-radius: 8px; border: 2px solid #263554; display: block; box-shadow: 0 0 18px rgba(56,189,248,0.12); }
   .pill { display: inline-block; padding: 2px 10px; border-radius: 99px; font-family: Consolas, monospace;
@@ -44,10 +45,16 @@
   .bar-fill { height: 100%; background: linear-gradient(90deg, #0284c7, #38bdf8); transition: width 0.08s linear; border-radius: 99px; }
   canvas.chart { width: 100%; height: 155px; display: block; background: #080e1c; border-radius: 8px; border: 1px solid #1e293b; }
   canvas#nn { width: 100%; height: 245px; display: block; background: #080e1c; border-radius: 8px; border: 1px solid #1e293b; margin-bottom: 10px; }
+  canvas#local-radar { width: 154px; height: 154px; display: block; background: #080e1c; border-radius: 8px; border: 1px solid #263554; image-rendering: pixelated; }
   .chips { display: flex; flex-wrap: wrap; gap: 4px; font-family: Consolas, monospace; font-size: 11px; }
   .chip { padding: 2px 6px; border-radius: 5px; background: #0b1222; border: 1px solid #1e293b; color: var(--muted); }
   .chip.pos { color: var(--ok); border-color: rgba(34,197,94,0.35); background: rgba(34,197,94,0.08); }
   .chip.neg { color: #f87171; border-color: rgba(248,113,113,0.35); background: rgba(248,113,113,0.08); }
+  .sensor-toggle { display:flex; align-items:center; justify-content:space-between; gap:8px; background:#080e1c;
+    border:1px solid #1e293b; border-radius:8px; padding:7px 10px; cursor:pointer; }
+  .sensor-toggle:hover { border-color: var(--cyan); }
+  .sensor-toggle input { width:16px; height:16px; accent-color: var(--ok); cursor:pointer; }
+  .saved-badge { font-size:11px; color:var(--ok); font-family:Consolas,monospace; opacity:0; transition:opacity 0.25s; }
   table { width: 100%; border-collapse: collapse; font-family: Consolas, monospace; font-size: 12px; }
   th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid #1b2540; }
   th { color: var(--muted); font-size: 11px; text-transform: uppercase; }
@@ -62,22 +69,34 @@
       <span>Passos: <strong id="st-steps">0</strong></span>
       <span>Vel: <strong id="st-sps" style="color:var(--cyan)">0</strong> pass/s</span>
       <span>Tempo: <strong id="st-time">00:00</strong></span>
+      <span>Envs: <strong id="st-envs" style="color:var(--warn)">6</strong></span>
       <span>GPU: <strong id="st-dev" style="color:var(--ok)">CUDA</strong></span>
     </div>
     <div class="btns">
       <label style="display:flex;align-items:center;gap:4px;font-size:12px;color:var(--muted)">
+        Simulações:
+        <input id="inp-envs" type="number" min="1" max="12" step="1" value="6"
+          style="width:48px;background:#080e1c;color:var(--fg);border:1px solid #334155;border-radius:6px;padding:4px 6px;font-family:Consolas,monospace" />
+        <button onclick="applyNumEnvs()">Aplicar</button>
+        <button onclick="setNumEnvs(1)">1</button>
+        <button onclick="setNumEnvs(2)">2</button>
+        <button onclick="setNumEnvs(4)">4</button>
+        <button onclick="setNumEnvs(6)">6</button>
+        <button onclick="setNumEnvs(8)">8</button>
+      </label>
+      <label style="display:flex;align-items:center;gap:4px;font-size:12px;color:var(--muted)">
         Tempo Ep(s):
         <input id="inp-epsec" type="number" min="10" max="3600" step="10" value="160"
-          style="width:62px;background:#080e1c;color:var(--fg);border:1px solid #334155;border-radius:6px;padding:4px 6px;font-family:Consolas,monospace" />
+          style="width:58px;background:#080e1c;color:var(--fg);border:1px solid #334155;border-radius:6px;padding:4px 6px;font-family:Consolas,monospace" />
         <button onclick="applyEpSec()">Aplicar</button>
-        <button onclick="setEpSec(60)" title="1 minuto de jogo">1m</button>
-        <button onclick="setEpSec(180)" title="3 minutos de jogo">3m</button>
-        <button onclick="setEpSec(300)" title="5 minutos de jogo">5m</button>
-        <button onclick="setEpSec(600)" title="10 minutos de jogo">10m</button>
+        <button onclick="setEpSec(60)">1m</button>
+        <button onclick="setEpSec(180)">3m</button>
+        <button onclick="setEpSec(300)">5m</button>
       </label>
       <button id="btn-pause" onclick="togglePause()">Pausar</button>
       <button id="btn-det" onclick="toggleDet()">Modo: Estocástico</button>
       <button class="primary" onclick="sendCtrl({save:true})">Salvar Checkpoint</button>
+      <span id="saved-badge" class="saved-badge">Salvo ✓</span>
     </div>
   </div>
 
@@ -95,35 +114,62 @@
 
     <div class="card">
       <h2>
-        <span>Rede Neural</span>
+        <span>Rede Neural (5 Canais CNN + 128 Estado + DenseNet)</span>
         <span id="nn-controls" style="display:flex;align-items:center;gap:5px;font-family:Consolas,monospace;flex-wrap:wrap"></span>
       </h2>
       <canvas id="nn"></canvas>
       <div style="display:flex;flex-wrap:wrap;gap:10px;font-size:11px;color:var(--muted);margin:-4px 0 8px 0;font-family:Consolas,monospace">
         <span><span style="color:#38bdf8">●</span> Estado (RAM)</span>
-        <span><span style="color:#a855f7">●</span> CNN (Visão)</span>
+        <span><span style="color:#a855f7">●</span> CNN (5ch)</span>
         <span><span style="color:#22c55e">●</span>→<span style="color:#f59e0b">●</span> Profundidade MLP</span>
         <span><span style="color:#ef4444">●</span> Ação Escolhida</span>
         <span><span style="color:#38bdf8">—</span> Fluxo</span>
-        <span><span style="color:#c084fc">⌒</span> Atalho DenseNet</span>
+        <span><span style="color:#d946ef">⌒</span> Atalho DenseNet</span>
       </div>
       <div id="prob-bars"></div>
     </div>
 
     <div class="card">
       <h2><span>Estado do Jogo (RAM Direta)</span><span class="pill" id="st-battle">Overworld</span></h2>
-      <div class="row"><span>Mapa</span><strong id="g-map">—</strong></div>
-      <div class="row"><span>Posição (X, Y)</span><strong id="g-pos">0, 0</strong></div>
+      <div class="row"><span>Mapa / Saídas</span><strong id="g-map">—</strong></div>
+      <div class="row"><span>Posição (X, Y) / Dir</span><strong id="g-pos">0, 0 (—)</strong></div>
       <div class="row"><span>Tiles 4 Dir.</span><strong id="g-adj" style="font-family:Consolas,monospace;font-size:11px;color:var(--cyan)">—</strong></div>
       <div class="row"><span>Visão no Mapa</span><span id="g-ents" class="chips" style="justify-content:flex-end">—</span></div>
-      <div class="row"><span>Insígnias</span><strong id="g-badges">0</strong></div>
-      <div class="row"><span>Dinheiro</span><strong id="g-money">₽0</strong></div>
-      <h2 style="margin-top:10px"><span>Equipe Pokémon (XP & Nível)</span><span id="g-dex" style="color:var(--warn)">0 vistos | 0 capt.</span></h2>
+      <div class="row"><span>Mochila / HMs</span><strong id="g-bag" style="font-family:Consolas,monospace;font-size:11.5px;color:var(--warn)">—</strong></div>
+      <div class="row"><span>Insígnias / Dinheiro</span><strong id="g-badges">0 | ₽0</strong></div>
+      <h2 style="margin-top:10px"><span>Equipe & Golpes Ativos</span><span id="g-dex" style="color:var(--warn)">0 vistos | 0 capt.</span></h2>
       <div id="g-party" style="color:var(--muted)">Nenhum Pokémon ainda</div>
+      <div id="g-moves" class="chips" style="margin-top:6px"></div>
       <h2 style="margin-top:10px"><span>Recompensa por Parte</span></h2>
       <div id="g-parts" class="chips">—</div>
-      <h2 style="margin-top:10px"><span>Lugares / Mapas Descobertos</span><span id="g-npcs" style="color:var(--ok)">0 NPCs</span></h2>
+      <h2 style="margin-top:10px"><span>Lugares Descobertos</span><span id="g-npcs" style="color:var(--ok)">0 NPCs</span></h2>
       <div id="g-maps" style="font-family:Consolas,monospace;font-size:11.5px;color:var(--cyan)">—</div>
+    </div>
+  </div>
+
+  <div class="grid2">
+    <div class="card">
+      <h2>
+        <span>Sensores da IA (Observação Modular Ao Vivo — 128 floats + Canal 5 CNN)</span>
+        <span style="color:var(--muted);font-family:Consolas,monospace;font-size:11px">Salvo automaticamente no checkpoint</span>
+      </h2>
+      <div id="sensors-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px"></div>
+    </div>
+    <div class="card">
+      <h2><span>Mini-Radar Local 11×11 (Canal 5)</span><span style="font-size:10px;color:var(--muted)">Agente no centro</span></h2>
+      <div style="display:flex;gap:12px;align-items:center">
+        <canvas id="local-radar" width="154" height="154"></canvas>
+        <div style="font-family:Consolas,monospace;font-size:11px;line-height:1.65;color:var(--muted)">
+          <div><span style="color:#ffffff">■</span> Agente (centro)</div>
+          <div><span style="color:#334155">■</span> Livre</div>
+          <div><span style="color:#0f172a;background:#64748b;padding:0 3px">■</span> Parede</div>
+          <div><span style="color:#10b981">■</span> Porta / Warp</div>
+          <div><span style="color:#84cc16">■</span> Mato alto</div>
+          <div><span style="color:#38bdf8">■</span> Água</div>
+          <div><span style="color:#f59e0b">■</span> NPC / Pulo</div>
+          <div><span style="color:#c084fc">■</span> Item no chão</div>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -135,10 +181,10 @@
 
   <div class="card" style="margin-bottom:12px">
     <h2>
-      <span>Ajuste Ao Vivo — Tempo de Episódio & Pesos das Variáveis de Pontuação</span>
-      <button class="primary" onclick="applyAllWeights()">Aplicar Tudo Ao Vivo</button>
+      <span>Ajuste Ao Vivo — Pesos das Variáveis de Pontuação (Salva & Recarrega Automaticamente)</span>
+      <button class="primary" onclick="applyAllWeights()">Aplicar & Salvar Tudo Ao Vivo</button>
     </h2>
-    <div id="weights-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px;font-family:Consolas,monospace;font-size:11.5px"></div>
+    <div id="weights-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:8px;font-family:Consolas,monospace;font-size:11.5px"></div>
   </div>
 
   <div class="card">
@@ -152,7 +198,15 @@
 <script>
 const ACTIONS = ["NADA","A","B","START","↑","↓","←","→","SELECT"];
 const INPUT_LABELS = ["MapG","MapN","PosX","PosY","Dir","Bat","Dlg","Livre","Insg","Din","Eqp","Mapa"];
-let curPaused = false, curDet = false;
+let curPaused = false, curDet = false, lastConfigRev = -1;
+
+function flashSaved() {
+  const el = document.getElementById("saved-badge");
+  if (!el) return;
+  el.style.opacity = "1";
+  clearTimeout(window._svTimer);
+  window._svTimer = setTimeout(() => { el.style.opacity = "0"; }, 2200);
+}
 
 function prepCanvas(id) {
   const c = document.getElementById(id);
@@ -169,18 +223,41 @@ function prepCanvas(id) {
 }
 
 function sendCtrl(obj) {
-  fetch("/api/control", { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify(obj) });
+  fetch("/api/control", { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify(obj) })
+    .then(r => { if (r.ok && (obj.reward_weights || obj.sensor_toggles || obj.max_steps || obj.num_envs || obj.save)) flashSaved(); });
 }
 function togglePause() { curPaused = !curPaused; sendCtrl({paused: curPaused}); }
 function toggleDet() { curDet = !curDet; sendCtrl({deterministic: curDet}); }
-function setEpSec(sec) {
-  document.getElementById("inp-epsec").value = sec;
-  applyEpSec();
-}
+function setEpSec(sec) { document.getElementById("inp-epsec").value = sec; applyEpSec(); }
 function applyEpSec() {
   const sec = parseInt(document.getElementById("inp-epsec").value, 10);
   if (sec >= 10) sendCtrl({max_steps: Math.round(sec * 2.5)});
 }
+function setNumEnvs(n) { document.getElementById("inp-envs").value = n; applyNumEnvs(); }
+function applyNumEnvs() {
+  const n = parseInt(document.getElementById("inp-envs").value, 10);
+  if (n >= 1 && n <= 12) sendCtrl({num_envs: n});
+}
+
+const SENSOR_META = [
+  ["local_grid",     "Visão Local 11×11",     "Canal 5 CNN + bordas N/S/W/E"],
+  ["entities_vec",   "Vetores de Entidades",  "(dx,dy) Porta/NPC/Item + fronteira"],
+  ["battle_tactics", "Combate Tático",        "4 golpes, PP, tipos, efetividade, cursores"],
+  ["bag_pokedex",    "Mochila & Pokédex",     "Pokébolas, Poções, HMs, itens-chave"],
+  ["story_flags",    "Flags de História",     "24 marcos de Kanto (flags_bitmap)"],
+  ["temporal_mem",   "Memória Temporal",      "Última ação, travado, tempo s/ ponto"]
+];
+document.getElementById("sensors-grid").innerHTML = SENSOR_META.map(([k, title, desc]) =>
+  `<label class="sensor-toggle">
+    <div><div style="font-weight:700;font-size:12px">${title}</div><div style="font-size:11px;color:var(--muted)">${desc}</div></div>
+    <input type="checkbox" id="s-${k}" checked onchange="toggleSensor('${k}', this.checked)" />
+  </label>`
+).join("");
+function toggleSensor(k, val) {
+  const obj = {}; obj[k] = val;
+  sendCtrl({sensor_toggles: obj});
+}
+
 const WEIGHT_GROUPS = [
   { title: "Exploração & Mapas", color: "var(--cyan)", fields: [
     ["tile_new","Tile novo",0.25],["tile_global","Fronteira tile",0.35],["tile_revisit","Tile repetido",-0.015],
@@ -201,8 +278,6 @@ const WEIGHT_GROUPS = [
   ]}
 ];
 const WEIGHT_FIELDS = WEIGHT_GROUPS.flatMap(g => g.fields);
-document.getElementById("weights-grid").style.display = "grid";
-document.getElementById("weights-grid").style.gridTemplateColumns = "repeat(auto-fit,minmax(260px,1fr))";
 document.getElementById("weights-grid").innerHTML = WEIGHT_GROUPS.map(g =>
   `<div style="background:#080e1c;border:1px solid #1e293b;border-radius:8px;padding:8px">
     <div style="font-weight:700;color:${g.color};margin-bottom:6px;text-transform:uppercase;font-size:11px">${g.title}</div>
@@ -215,9 +290,61 @@ document.getElementById("weights-grid").innerHTML = WEIGHT_GROUPS.map(g =>
 ).join("");
 function applyAllWeights() {
   const rw = {};
-  WEIGHT_FIELDS.forEach(([k]) => { rw[k] = parseFloat(document.getElementById("w-" + k).value) || 0; });
+  WEIGHT_FIELDS.forEach(([k]) => {
+    const val = parseFloat(document.getElementById("w-" + k).value);
+    rw[k] = Number.isFinite(val) ? val : 0;
+  });
   const sec = parseInt(document.getElementById("inp-epsec").value, 10);
   sendCtrl({ max_steps: sec >= 10 ? Math.round(sec * 2.5) : 400, reward_weights: rw });
+}
+
+function hydrateConfigs(d) {
+  if (d.config_rev === undefined || d.config_rev === lastConfigRev) return;
+  lastConfigRev = d.config_rev;
+  const active = document.activeElement;
+  if (d.reward_weights) {
+    WEIGHT_FIELDS.forEach(([k]) => {
+      const inp = document.getElementById("w-" + k);
+      if (inp && inp !== active && d.reward_weights[k] !== undefined) {
+        inp.value = d.reward_weights[k];
+      }
+    });
+  }
+  if (d.sensor_toggles) {
+    SENSOR_META.forEach(([k]) => {
+      const cb = document.getElementById("s-" + k);
+      if (cb && d.sensor_toggles[k] !== undefined) cb.checked = !!d.sensor_toggles[k];
+    });
+  }
+  const epInp = document.getElementById("inp-epsec");
+  if (epInp && epInp !== active && d.max_steps) epInp.value = Math.round(d.max_steps / 2.5);
+  const envInp = document.getElementById("inp-envs");
+  if (envInp && envInp !== active && d.num_envs) envInp.value = d.num_envs;
+}
+
+const RADAR_COLORS = ["#1e293b", "#64748b", "#10b981", "#84cc16", "#38bdf8", "#fb923c", "#f59e0b", "#c084fc"];
+function drawLocalRadar(grid) {
+  const c = document.getElementById("local-radar");
+  if (!c) return;
+  const ctx = c.getContext("2d");
+  ctx.clearRect(0, 0, 154, 154);
+  if (!grid || grid.length !== 121) {
+    ctx.fillStyle = "#64748b"; ctx.font = "11px Consolas"; ctx.fillText("Sem grade", 44, 80);
+    return;
+  }
+  const cell = 14;
+  for (let y = 0; y < 11; y++) {
+    for (let x = 0; x < 11; x++) {
+      const code = grid[y * 11 + x] || 0;
+      ctx.fillStyle = RADAR_COLORS[code] || "#1e293b";
+      ctx.fillRect(x * cell + 1, y * cell + 1, cell - 2, cell - 2);
+    }
+  }
+  // Agente exatamente no centro (5,5)
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(5 * cell + 2, 5 * cell + 2, cell - 4, cell - 4);
+  ctx.strokeStyle = "#ef4444"; ctx.lineWidth = 1.5;
+  ctx.strokeRect(5 * cell + 1, 5 * cell + 1, cell - 2, cell - 2);
 }
 
 function drawNN(acts) {
@@ -236,7 +363,6 @@ function drawNN(acts) {
     const padT = 26, padB = 14, spanY = h - padT - padB;
     return L.vals.map((v, i) => ({ x: xs[li], y: padT + (n === 1 ? spanY/2 : (i/(n-1))*spanY), v }));
   });
-  // Conexões DenseNet com RGB claro por camada de origem (Estado=Azul, CNN=Magenta, MLP1=Verde, MLP2+=Amarelo)
   const skipRGB = [[59,130,246],[217,70,239],[34,197,94],[250,204,21],[249,115,22],[244,63,94]];
   for (let li = 0; li < coords.length - 2; li++) {
     const sc = skipRGB[li % skipRGB.length];
@@ -308,7 +434,6 @@ function drawLineChart(id, seriesList, fillFirst) {
   let mn = Math.min(...all), mx = Math.max(...all);
   if (mx - mn < 1e-6) { mx += 1; mn -= 1; }
   const pad = 20;
-  // Subtle grid
   ctx.strokeStyle = "rgba(148,163,184,0.1)"; ctx.lineWidth = 1;
   for (let g = 0; g <= 3; g++) {
     const gy = pad + (g / 3) * (h - pad * 2);
@@ -334,7 +459,7 @@ function drawLineChart(id, seriesList, fillFirst) {
   ctx.fillText(`min ${mn.toFixed(2)}  |  max ${mx.toFixed(2)}`, 10, 14);
 }
 
-const ENV_COLORS = ["#ef4444","#22c55e","#f59e0b","#ec4899","#06b6d4","#a855f7","#84cc16","#f97316"];
+const ENV_COLORS = ["#ef4444","#22c55e","#f59e0b","#ec4899","#06b6d4","#a855f7","#84cc16","#f97316","#14b8a6","#e11d48","#6366f1","#eab308"];
 
 function drawScreenOverlay(g, ranking) {
   const c = document.getElementById("screen-overlay");
@@ -388,7 +513,6 @@ function drawMap(pts, entities, ranking, curMapName) {
       ctx.beginPath(); ctx.arc(x, y, Math.max(3, cell * 0.34), 0, Math.PI * 2); ctx.fill();
     }
   });
-  // Desenha todas as simulações no mapa atual com cores distintas + rótulo #id
   peers.forEach(r => {
     const cx = ox + (r.x - minX) * cell + (cell - 2) / 2;
     const cy = oy + (r.y - minY) * cell + (cell - 2) / 2;
@@ -402,12 +526,14 @@ function drawMap(pts, entities, ranking, curMapName) {
 }
 
 function render(d) {
+  hydrateConfigs(d);
   curPaused = d.paused; curDet = d.deterministic;
   document.getElementById("btn-pause").textContent = d.paused ? "Retomar" : "Pausar";
   document.getElementById("btn-det").textContent = d.deterministic ? "Modo: Determinístico" : "Modo: Estocástico";
   document.getElementById("stage-name").textContent = d.stage_name || "Pokémon FireRed AI";
   document.getElementById("st-steps").textContent = (d.total_steps || 0).toLocaleString("pt-BR");
   document.getElementById("st-sps").textContent = (d.sps || 0).toFixed(0);
+  document.getElementById("st-envs").textContent = d.num_envs ?? 6;
   const s = Math.floor(d.elapsed_s || 0);
   const hh = Math.floor(s / 3600), mm = Math.floor((s % 3600) / 60), ss = s % 60;
   document.getElementById("st-time").textContent = `${String(hh).padStart(2,"0")}:${String(mm).padStart(2,"0")}:${String(ss).padStart(2,"0")}`;
@@ -419,8 +545,10 @@ function render(d) {
   if (d.frame_b64) document.getElementById("screen").src = "data:image/png;base64," + d.frame_b64;
 
   const g = d.game || {};
-  document.getElementById("g-map").textContent = g.map_name || "—";
-  document.getElementById("g-pos").textContent = `${g.x ?? 0}, ${g.y ?? 0}`;
+  const cm = g.map_conn_mask || 0;
+  const conns = [(cm&1)?"N":"", (cm&2)?"S":"", (cm&4)?"W":"", (cm&8)?"E":""].filter(Boolean).join("/") || "Interior";
+  document.getElementById("g-map").textContent = `${g.map_name || "—"} [${conns}]`;
+  document.getElementById("g-pos").textContent = `${g.x ?? 0}, ${g.y ?? 0} (${g.facing || "—"})`;
   const adj = g.adj_names || ["—","—","—","—"];
   document.getElementById("g-adj").textContent = `↑${adj[0]} ↓${adj[1]} ←${adj[2]} →${adj[3]}`;
   const ents = d.entities || [];
@@ -431,10 +559,10 @@ function render(d) {
         return `<span class="chip" style="color:${col};border-color:${col}">${lbl}(${e.x},${e.y})</span>`;
       }).join("")
     : "—";
-  document.getElementById("g-badges").textContent = g.badges ?? 0;
-  document.getElementById("g-money").textContent = `₽${g.money ?? 0}`;
+  document.getElementById("g-bag").textContent = `Bolas:${g.pokeballs ?? 0} | Poç:${g.potions ?? 0} | Curas:${g.heals ?? 0} | HMs:${g.hm_count ?? 0}`;
+  document.getElementById("g-badges").textContent = `${g.badges ?? 0} | ₽${g.money ?? 0}`;
   document.getElementById("st-battle").textContent = g.in_battle ? "EM BATALHA" : "Overworld";
-  document.getElementById("g-dex").textContent = `${d.species_seen ?? 0} vistos | ${d.species_caught ?? 0} capt.`;
+  document.getElementById("g-dex").textContent = `${g.dex_seen ?? d.species_seen ?? 0} vistos | ${g.dex_caught ?? d.species_caught ?? 0} capt.`;
   const party = g.party || [];
   document.getElementById("g-party").innerHTML = party.length
     ? party.map(p => `<div style="padding:4px 0;border-bottom:1px solid #1b2540">
@@ -443,6 +571,13 @@ function render(d) {
         <div class="bar-bg" style="margin-top:2px;height:5px"><div class="bar-fill" style="width:${p.exp_pct ?? 0}%;background:var(--ok)"></div></div>
       </div>`).join("")
     : "Nenhum Pokémon ainda";
+  const mvs = g.active_moves || [];
+  document.getElementById("g-moves").innerHTML = mvs.length
+    ? mvs.map(m => {
+        const ec = m.eff >= 2 ? "pos" : (m.eff < 1 ? "neg" : "");
+        return `<span class="chip ${ec}">M#${m.move_id} P:${m.power} PP:${m.pp} ${m.eff}x</span>`;
+      }).join("")
+    : "";
 
   const rp = d.reward_parts || {};
   document.getElementById("g-parts").innerHTML = Object.entries(rp).map(([k, v]) => {
@@ -481,6 +616,7 @@ function render(d) {
     `<div class="bar-wrap"><span style="width:52px">${ACTIONS[i]}</span><div class="bar-bg"><div class="bar-fill" style="width:${(p*100).toFixed(1)}%"></div></div><span style="width:38px;text-align:right">${(p*100).toFixed(0)}%</span></div>`
   ).join("");
   drawNN(d.activations || {});
+  drawLocalRadar(d.local_grid || []);
 
   const h = d.history || {};
   drawLineChart("ch-ret", [{ color: "#22c55e", data: h.mean_return || [] }], true);

@@ -1,4 +1,4 @@
-"""Ambiente vetorizado (N processos `pokefirered.exe --agent` em paralelo)."""
+"""Ambiente vetorizado (N processos `pokefirered.exe --agent` em paralelo com resize ao vivo)."""
 import os
 from concurrent.futures import ThreadPoolExecutor
 from typing import List, Tuple
@@ -9,12 +9,47 @@ from .env import FireRedEnv
 
 class VecFireRedEnv:
     def __init__(self, num_envs: int, exe_path: str, checkpoint_path: str, stage: int = 1, frameskip: int = 24, work_root: str = ""):
-        self.num_envs = num_envs
+        self.exe_path = exe_path
+        self.checkpoint_path = checkpoint_path
+        self.stage = stage
+        self.frameskip = frameskip
+        self.work_root = work_root
+        self.num_envs = max(1, int(num_envs))
         self.envs: List[FireRedEnv] = []
-        for i in range(num_envs):
-            wd = os.path.join(work_root, f"env_{i}") if work_root else os.path.dirname(exe_path)
-            self.envs.append(FireRedEnv(exe_path, checkpoint_path, stage=stage, frameskip=frameskip, workdir=wd))
-        self.pool = ThreadPoolExecutor(max_workers=num_envs)
+        for i in range(self.num_envs):
+            self.envs.append(self._make_env(i))
+        self.pool = ThreadPoolExecutor(max_workers=max(1, self.num_envs))
+
+    def _make_env(self, idx: int) -> FireRedEnv:
+        wd = os.path.join(self.work_root, f"env_{idx}") if self.work_root else os.path.dirname(self.exe_path)
+        return FireRedEnv(self.exe_path, self.checkpoint_path, stage=self.stage, frameskip=self.frameskip, workdir=wd)
+
+    def resize(self, new_num: int, frames: np.ndarray, states: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+        """Altera dinamicamente o número de simulações paralelas sem interromper o treino."""
+        target = max(1, min(12, int(new_num)))
+        cur = len(self.envs)
+        if target == cur:
+            return frames, states
+        if target < cur:
+            for e in self.envs[target:]:
+                e.close()
+            self.envs = self.envs[:target]
+            frames = frames[:target].copy()
+            states = states[:target].copy()
+        else:
+            extra_f, extra_s = [], []
+            for i in range(cur, target):
+                e = self._make_env(i)
+                f, s, _ = e.reset()
+                self.envs.append(e)
+                extra_f.append(f)
+                extra_s.append(s)
+            frames = np.concatenate([frames, np.stack(extra_f, axis=0)], axis=0)
+            states = np.concatenate([states, np.stack(extra_s, axis=0)], axis=0)
+        self.num_envs = target
+        self.pool.shutdown(wait=False)
+        self.pool = ThreadPoolExecutor(max_workers=target)
+        return frames, states
 
     def reset(self) -> Tuple[np.ndarray, np.ndarray, List[dict]]:
         res = list(self.pool.map(lambda e: e.reset(), self.envs))

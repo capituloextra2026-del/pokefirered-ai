@@ -1,4 +1,4 @@
-"""Rede neural CNN + DenseNet-MLP dinâmica (todas as fileiras conectadas a todas + largura/profundidade ao vivo)."""
+"""Rede neural CNN + DenseNet-MLP dinâmica (todas as fileiras conectadas a todas + sensores modulares ao vivo)."""
 from typing import Dict, List, Optional, Tuple
 import numpy as np
 import torch
@@ -8,11 +8,73 @@ from torch.distributions import Categorical
 ACTION_NAMES = ["NADA", "A", "B", "START", "↑", "↓", "←", "→", "SELECT"]
 ACTION_KEYS = [0x000, 0x001, 0x002, 0x008, 0x040, 0x080, 0x020, 0x010, 0x004]
 NUM_ACTIONS = len(ACTION_KEYS)
-STATE_DIM = 48
+FRAME_CHANNELS = 5
+STATE_DIM = 128
+
+# Grupos modulares de sensores (ligar/desligar ao vivo no Dashboard sem perder pesos)
+SENSOR_SLICES: Dict[str, Tuple[int, int]] = {
+    "local_grid":     (48, 56),   # + canal 4 da CNN (grade egocêntrica 11x11)
+    "entities_vec":   (56, 66),   # vetores (dx, dy) p/ porta/NPC/item + fronteira N/S/W/E
+    "battle_tactics": (66, 96),   # golpes, PP, poder, tipos, efetividade Gen 3, cursores
+    "bag_pokedex":    (96, 108),  # Pokébolas, Poções, HMs, itens-chave, Pokédex
+    "story_flags":    (108, 124), # flags de história bits 8..23
+    "temporal_mem":   (124, 128), # última ação, passos travado, passos sem recompensa, progresso ep
+}
+
+DEFAULT_SENSOR_TOGGLES: Dict[str, bool] = {k: True for k in SENSOR_SLICES}
+
+# Matriz de efetividade de tipos Gen 3 (FireRed): índices 0..17 conforme constants/pokemon.h
+# 0:NOR 1:FIG 2:FLY 3:POI 4:GRO 5:ROC 6:BUG 7:GHO 8:STE 9:MYS 10:FIR 11:WAT 12:GRA 13:ELE 14:PSY 15:ICE 16:DRA 17:DAR
+_TYPE_CHART_SPARS = {
+    (0, 5): 0.5, (0, 7): 0.0, (0, 8): 0.5,
+    (1, 0): 2.0, (1, 2): 0.5, (1, 3): 0.5, (1, 5): 2.0, (1, 6): 0.5, (1, 7): 0.0, (1, 8): 2.0, (1, 14): 0.5, (1, 15): 2.0, (1, 17): 2.0,
+    (2, 1): 2.0, (2, 5): 0.5, (2, 6): 2.0, (2, 8): 0.5, (2, 12): 2.0, (2, 13): 0.5,
+    (3, 3): 0.5, (3, 4): 0.5, (3, 5): 0.5, (3, 7): 0.5, (3, 8): 0.0, (3, 12): 2.0,
+    (4, 2): 0.0, (4, 3): 2.0, (4, 5): 2.0, (4, 6): 0.5, (4, 8): 2.0, (4, 10): 2.0, (4, 12): 0.5, (4, 13): 2.0,
+    (5, 1): 0.5, (5, 2): 2.0, (5, 4): 0.5, (5, 6): 2.0, (5, 8): 0.5, (5, 10): 2.0, (5, 15): 2.0,
+    (6, 1): 0.5, (6, 2): 0.5, (6, 3): 0.5, (6, 7): 0.5, (6, 8): 0.5, (6, 10): 0.5, (6, 12): 2.0, (6, 14): 2.0, (6, 17): 2.0,
+    (7, 0): 0.0, (7, 7): 2.0, (7, 8): 0.5, (7, 14): 2.0, (7, 17): 0.5,
+    (8, 5): 2.0, (8, 8): 0.5, (8, 10): 0.5, (8, 11): 0.5, (8, 13): 0.5, (8, 15): 2.0,
+    (10, 5): 0.5, (10, 6): 2.0, (10, 8): 2.0, (10, 10): 0.5, (10, 11): 0.5, (10, 12): 2.0, (10, 15): 2.0, (10, 16): 0.5,
+    (11, 4): 2.0, (11, 5): 2.0, (11, 10): 2.0, (11, 11): 0.5, (11, 12): 0.5, (11, 16): 0.5,
+    (12, 2): 0.5, (12, 3): 0.5, (12, 4): 2.0, (12, 5): 2.0, (12, 6): 0.5, (12, 8): 0.5, (12, 10): 0.5, (12, 11): 2.0, (12, 12): 0.5, (12, 16): 0.5,
+    (13, 2): 2.0, (13, 4): 0.0, (13, 11): 2.0, (13, 12): 0.5, (13, 13): 0.5, (13, 16): 0.5,
+    (14, 1): 2.0, (14, 3): 2.0, (14, 8): 0.5, (14, 14): 0.5, (14, 17): 0.0,
+    (15, 2): 2.0, (15, 4): 2.0, (15, 8): 0.5, (15, 10): 0.5, (15, 11): 0.5, (15, 12): 2.0, (15, 15): 0.5, (15, 16): 2.0,
+    (16, 8): 0.5, (16, 16): 2.0,
+    (17, 1): 0.5, (17, 7): 2.0, (17, 8): 0.5, (17, 14): 2.0, (17, 17): 0.5,
+}
 
 
-def encode_state_vector(obs: dict) -> np.ndarray:
+def type_effectiveness(move_type: int, def_t1: int, def_t2: int = 255) -> float:
+    """Retorna multiplicador real Gen 3 (0.0, 0.25, 0.5, 1.0, 2.0, 4.0)."""
+    if move_type < 0 or move_type >= 18:
+        return 1.0
+    m = 1.0
+    if 0 <= def_t1 < 18:
+        m *= _TYPE_CHART_SPARS.get((move_type, def_t1), 1.0)
+    if 0 <= def_t2 < 18 and def_t2 != def_t1:
+        m *= _TYPE_CHART_SPARS.get((move_type, def_t2), 1.0)
+    return m
+
+
+def _norm_eff(mult: float) -> float:
+    if mult <= 0.0:
+        return 0.0
+    if mult <= 0.25:
+        return 0.15
+    if mult <= 0.5:
+        return 0.30
+    if mult <= 1.0:
+        return 0.50
+    if mult <= 2.0:
+        return 0.80
+    return 1.0
+
+
+def encode_state_vector(obs: dict, ctx: Optional[dict] = None) -> np.ndarray:
     v = np.zeros(STATE_DIM, dtype=np.float32)
+    # --- Bloco base [0..47] (100% compatível com checkpoints anteriores) ---
     v[0] = obs["map_group"] / 32.0
     v[1] = obs["map_num"] / 64.0
     v[2] = obs["x"] / 64.0
@@ -40,6 +102,105 @@ def encode_state_vector(obs: dict) -> np.ndarray:
     adj = obs.get("adj_tiles", [0, 0, 0, 0])
     for d in range(4):
         v[44 + d] = adj[d] / 7.0
+
+    # --- 1. local_grid + geometria [48..55] ---
+    v[48] = min(obs.get("map_width", 0) / 64.0, 1.0)
+    v[49] = min(obs.get("map_height", 0) / 64.0, 1.0)
+    cm = obs.get("map_conn_mask", 0)
+    v[50] = 1.0 if (cm & 1) else 0.0  # N
+    v[51] = 1.0 if (cm & 2) else 0.0  # S
+    v[52] = 1.0 if (cm & 4) else 0.0  # W
+    v[53] = 1.0 if (cm & 8) else 0.0  # E
+    v[54] = min(obs.get("player_elevation", 0) / 15.0, 1.0)
+    lg = obs.get("local_grid")
+    if lg is not None and len(lg) == 121:
+        v[55] = float(np.sum((lg == 0) | (lg == 2) | (lg == 3))) / 121.0
+
+    # --- 2. entities_vec [56..65] ---
+    px, py = obs["x"], obs["y"]
+    ents = obs.get("entities", [])
+    for idx_k, target_kind in enumerate((3, 1, 2)):  # Porta, NPC, Item
+        best_d = 9999
+        bdx, bdy = 0.0, 0.0
+        for e in ents:
+            if e["kind"] == target_kind:
+                dx = e["x"] - px
+                dy = e["y"] - py
+                dist = abs(dx) + abs(dy)
+                if dist < best_d:
+                    best_d = dist
+                    bdx = max(-1.0, min(1.0, dx / 15.0))
+                    bdy = max(-1.0, min(1.0, dy / 15.0))
+        v[56 + idx_k * 2] = bdx
+        v[57 + idx_k * 2] = bdy
+    if ctx and "quad_unexplored" in ctx:
+        qu = ctx["quad_unexplored"]
+        for qi in range(4):
+            v[62 + qi] = float(qu[qi])
+
+    # --- 3. battle_tactics [66..95] ---
+    bf = obs.get("battle_flags", 0)
+    v[66] = 1.0 if (bf & 1) else 0.0  # trainer
+    v[67] = 1.0 if (bf & 2) else 0.0  # double
+    v[68] = 1.0 if (bf & 4) else 0.0  # safari
+    v[69] = 1.0 if (bf & 8) else 0.0  # legendary
+    v[70] = min(obs.get("battle_action_cursor", 0) / 3.0, 1.0)
+    v[71] = min(obs.get("battle_move_cursor", 0) / 3.0, 1.0)
+    v[72] = min(obs.get("active_party_idx", 0) / 5.0, 1.0)
+    v[73] = 1.0 if obs.get("player_status", 0) else 0.0
+    v[74] = 1.0 if obs.get("enemy_status", 0) else 0.0
+    pt1 = obs.get("player_type1", 255)
+    pt2 = obs.get("player_type2", 255)
+    et1 = obs.get("enemy_type1", 255)
+    et2 = obs.get("enemy_type2", 255)
+    v[75] = (pt1 / 18.0) if pt1 < 18 else 0.0
+    v[76] = (pt2 / 18.0) if pt2 < 18 else 0.0
+    v[77] = (et1 / 18.0) if et1 < 18 else 0.0
+    v[78] = (et2 / 18.0) if et2 < 18 else 0.0
+    moves = obs.get("active_moves", [])
+    best_score, best_m = -1.0, 0
+    for mi in range(4):
+        base = 79 + mi * 4
+        if mi < len(moves) and moves[mi].get("move_id", 0) > 0:
+            mv = moves[mi]
+            pp_n = min(mv.get("pp", 0) / 35.0, 1.0)
+            pw_n = min(mv.get("power", 0) / 150.0, 1.0)
+            eff = type_effectiveness(mv.get("type", 255), et1, et2) if obs["in_battle"] else 1.0
+            eff_n = _norm_eff(eff)
+            v[base] = 1.0
+            v[base + 1] = pp_n
+            v[base + 2] = pw_n
+            v[base + 3] = eff_n
+            sc = pw_n * eff if mv.get("pp", 0) > 0 else -1.0
+            if sc > best_score:
+                best_score, best_m = sc, mi
+    v[95] = best_m / 3.0
+
+    # --- 4. bag_pokedex [96..107] ---
+    v[96] = min(obs.get("pokeballs_count", 0) / 20.0, 1.0)
+    v[97] = min(obs.get("potions_count", 0) / 20.0, 1.0)
+    v[98] = min(obs.get("status_heals_count", 0) / 10.0, 1.0)
+    v[99] = min(obs.get("dex_seen", 0) / 151.0, 1.0)
+    v[100] = min(obs.get("dex_caught", 0) / 151.0, 1.0)
+    v[101] = bin(obs.get("party_status_mask", 0)).count("1") / 6.0
+    v[102] = bin(obs.get("hm_mask", 0)).count("1") / 6.0
+    km = obs.get("key_items_mask", 0)
+    v[103] = 1.0 if (km & (1 << 0)) else 0.0  # Oak's Parcel
+    v[104] = 1.0 if (km & (1 << 2)) else 0.0  # Bicycle
+    v[105] = 1.0 if (km & (1 << 3)) else 0.0  # Poke Flute
+    v[106] = 1.0 if (km & (1 << 4)) else 0.0  # Silph Scope
+    v[107] = 1.0 if (km & (1 << 5)) else 0.0  # S.S. Ticket
+
+    # --- 5. story_flags bits 8..23 [108..123] ---
+    for i in range(16):
+        v[108 + i] = 1.0 if (fb & (1 << (8 + i))) else 0.0
+
+    # --- 6. temporal_mem [124..127] ---
+    if ctx:
+        v[124] = float(ctx.get("last_action", 0)) / max(1, NUM_ACTIONS - 1)
+        v[125] = min(float(ctx.get("stuck_steps", 0)) / 30.0, 1.0)
+        v[126] = min(float(ctx.get("steps_since_reward", 0)) / 60.0, 1.0)
+        v[127] = min(float(ctx.get("ep_progress", 0.0)), 1.0)
     return v
 
 
@@ -75,20 +236,25 @@ def _resize_in_slice(lin: nn.Linear, offset: int, old_w: int, new_w: int, keep: 
 
 
 class FireRedPolicy(nn.Module):
-    """DenseNet-MLP: cada fileira recebe [CNN, Estado, MLP1, ..., MLP_{k-1}] e Actor/Critic leem tudo."""
+    """DenseNet-MLP: cada fileira recebe [CNN, Estado(128), MLP1, ..., MLP_{k-1}] e Actor/Critic leem tudo."""
 
     def __init__(
         self,
-        frame_stack: int = 4,
+        frame_stack: int = FRAME_CHANNELS,
         state_dim: int = STATE_DIM,
         num_actions: int = NUM_ACTIONS,
         cnn_dim: int = 128,
         mlp_dims: Optional[List[int]] = None,
     ):
         super().__init__()
+        self.frame_stack = frame_stack
         self.state_dim = state_dim
         self.cnn_dim = cnn_dim
         self.mlp_dims: List[int] = list(mlp_dims) if mlp_dims else [256, 128]
+        self.sensor_toggles: Dict[str, bool] = dict(DEFAULT_SENSOR_TOGGLES)
+        self.register_buffer("state_mask", torch.ones(state_dim, dtype=torch.float32), persistent=False)
+        self._use_local_grid_ch = True
+
         self.cnn = nn.Sequential(
             nn.Conv2d(frame_stack, 16, kernel_size=8, stride=4),
             nn.ReLU(),
@@ -112,6 +278,56 @@ class FireRedPolicy(nn.Module):
         self.actor = nn.Linear(cum_in, num_actions)
         self.critic = nn.Linear(cum_in, 1)
 
+    def set_sensor_toggles(self, toggles: Dict[str, bool]) -> None:
+        for k, v in toggles.items():
+            if k in self.sensor_toggles:
+                self.sensor_toggles[k] = bool(v)
+        mask = torch.ones(self.state_dim, dtype=torch.float32, device=self.state_mask.device)
+        for k, (lo, hi) in SENSOR_SLICES.items():
+            if not self.sensor_toggles.get(k, True) and hi <= self.state_dim:
+                mask[lo:hi] = 0.0
+        self.state_mask.copy_(mask)
+        self._use_local_grid_ch = bool(self.sensor_toggles.get("local_grid", True))
+
+    @torch.no_grad()
+    def load_compatible_state_dict(self, sd: Dict[str, torch.Tensor]) -> str:
+        """Carrega pesos exatos ou migra automaticamente checkpoints antigos (4ch/48dim -> 5ch/128dim)."""
+        cur = self.state_dict()
+        if all(k in sd and sd[k].shape == v.shape for k, v in cur.items()):
+            self.load_state_dict(sd)
+            return "exact"
+        new_sd = {}
+        for k, v in cur.items():
+            if k not in sd:
+                new_sd[k] = v.clone()
+                continue
+            old = sd[k]
+            if old.shape == v.shape:
+                new_sd[k] = old
+            elif k == "cnn.0.weight" and old.ndim == 4 and v.ndim == 4 and old.shape[0] == v.shape[0] and old.shape[2:] == v.shape[2:]:
+                t = torch.zeros_like(v)
+                cmin = min(old.shape[1], v.shape[1])
+                t[:, :cmin, :, :].copy_(old[:, :cmin, :, :])
+                new_sd[k] = t
+            elif old.ndim == 2 and v.ndim == 2 and old.shape[0] == v.shape[0] and old.shape[1] < v.shape[1]:
+                # Expansão de STATE_DIM (48 -> 128): preserva [0 : cnn_dim+48] e a cauda das MLPs
+                diff = v.shape[1] - old.shape[1]
+                old_sdim = self.state_dim - diff
+                split = self.cnn_dim + old_sdim
+                t = torch.zeros_like(v)
+                if 0 < split <= old.shape[1]:
+                    t[:, :split].copy_(old[:, :split])
+                    tail = old.shape[1] - split
+                    if tail > 0 and split + diff + tail <= v.shape[1]:
+                        t[:, split + diff : split + diff + tail].copy_(old[:, split:])
+                else:
+                    t[:, : old.shape[1]].copy_(old)
+                new_sd[k] = t
+            else:
+                new_sd[k] = v.clone()
+        self.load_state_dict(new_sd)
+        return "migrated"
+
     def _total_in(self) -> int:
         return self.cnn_dim + self.state_dim + sum(self.mlp_dims)
 
@@ -125,13 +341,11 @@ class FireRedPolicy(nn.Module):
         d = self.mlp_dims[-1]
         new_lin = nn.Linear(cum_in, d, device=dev)
         new_lin.weight.zero_()
-        # Identidade a partir da última fileira existente
         new_lin.weight[:, cum_in - d : cum_in].copy_(torch.eye(d, device=dev))
         new_lin.bias.zero_()
         self.mlps.append(new_lin)
         self.mlp_dims.append(d)
 
-        # Actor e Critic passam a ler também a nova fileira (pesos novos zerados -> saída preservada!)
         nact = nn.Linear(cum_in + d, self.actor.out_features, device=dev)
         nact.weight[:, :cum_in].copy_(self.actor.weight)
         nact.weight[:, cum_in:].zero_()
@@ -221,6 +435,11 @@ class FireRedPolicy(nn.Module):
     def forward(
         self, frames: torch.Tensor, state: torch.Tensor, capture: bool = False
     ) -> Tuple[torch.Tensor, torch.Tensor, Dict]:
+        if not self._use_local_grid_ch and frames.shape[1] >= 5:
+            frames = frames.clone()
+            frames[:, 4] = 0.0
+        if not all(self.sensor_toggles.values()):
+            state = state * self.state_mask.to(state.device)
         c = self.cnn_fc(self.cnn(frames))
         feats = [c, state]
         mlp_acts = []
