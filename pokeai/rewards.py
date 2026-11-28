@@ -194,6 +194,15 @@ DEFAULT_WEIGHTS: Dict[str, float] = {
     "wall_bump": -0.08,
     "pts_per_neuron": 0.00001,
     "layer_depth_mult": 0.25,
+    # Valores numéricos modulares dos 8 tipos de objeto/colisão no raio de 5 blocos (11x11)
+    "tile_val_0": 0.12,
+    "tile_val_1": 0.0,
+    "tile_val_2": 0.98,
+    "tile_val_3": 0.38,
+    "tile_val_4": 0.52,
+    "tile_val_5": 0.66,
+    "tile_val_6": 0.80,
+    "tile_val_7": 0.90,
 }
 
 

@@ -292,6 +292,10 @@ class FireRedPolicy(nn.Module):
         self.act_hist_proj = nn.Linear(256, cnn_dim)
         nn.init.zeros_(self.act_hist_proj.weight)
         nn.init.zeros_(self.act_hist_proj.bias)
+        # Projeção (dx, dy, valor_modular) de cada um dos 121 objetos/colisões no raio de 5 blocos
+        self.rad5_proj = nn.Linear(363, cnn_dim)
+        nn.init.zeros_(self.rad5_proj.weight)
+        nn.init.zeros_(self.rad5_proj.bias)
         # Computação condicional: a própria IA escolhe o limiar de disparo (budget) por camada em cada passo
         self.budget_head = nn.Linear(cnn_dim + state_dim, len(self.mlps))
         nn.init.zeros_(self.budget_head.weight)
@@ -326,6 +330,14 @@ class FireRedPolicy(nn.Module):
             nap.weight[:co, :].copy_(self.act_hist_proj.weight[:co, :])
             nap.bias[:co].copy_(self.act_hist_proj.bias[:co])
             self.act_hist_proj = nap
+        if self.rad5_proj.out_features != out_d:
+            nrp = nn.Linear(363, out_d, device=dev)
+            nn.init.zeros_(nrp.weight)
+            nn.init.zeros_(nrp.bias)
+            co = min(out_d, self.rad5_proj.out_features)
+            nrp.weight[:co, :].copy_(self.rad5_proj.weight[:co, :])
+            nrp.bias[:co].copy_(self.rad5_proj.bias[:co])
+            self.rad5_proj = nrp
         b_in, b_out = self.cnn_dim + self.state_dim, len(self.mlps)
         if self.budget_head.in_features != b_in or self.budget_head.out_features != b_out:
             nb = nn.Linear(b_in, b_out, device=dev)
@@ -501,6 +513,7 @@ class FireRedPolicy(nn.Module):
         state: torch.Tensor,
         capture: bool = False,
         act_hist: Optional[torch.Tensor] = None,
+        rad5_xy: Optional[torch.Tensor] = None,
     ) -> Tuple[torch.Tensor, torch.Tensor, Dict]:
         if not self._use_local_grid_ch and frames.shape[1] >= 5:
             frames = frames.clone()
@@ -515,6 +528,8 @@ class FireRedPolicy(nn.Module):
                 ah = ah.clone()
                 ah[:, ahk:] = 0.0
             c_base = torch.relu(c_base + 0.25 * torch.tanh(self.act_hist_proj(ah)))
+        if rad5_xy is not None and self._use_local_grid_ch:
+            c_base = torch.relu(c_base + 0.25 * torch.tanh(self.rad5_proj(rad5_xy.to(frames.device))))
         c = c_base
         cycles = max(1, min(4, int(self.thought_cycles)))
         mlp_acts = []
@@ -623,8 +638,9 @@ class FireRedPolicy(nn.Module):
         deterministic: bool = False,
         capture: bool = False,
         act_hist: Optional[torch.Tensor] = None,
+        rad5_xy: Optional[torch.Tensor] = None,
     ):
-        logits, value, acts = self.forward(frames, state, capture=capture, act_hist=act_hist)
+        logits, value, acts = self.forward(frames, state, capture=capture, act_hist=act_hist, rad5_xy=rad5_xy)
         dist = Categorical(logits=logits)
         action = torch.argmax(logits, dim=-1) if deterministic else dist.sample()
         log_prob = dist.log_prob(action)

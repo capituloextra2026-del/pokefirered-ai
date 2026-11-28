@@ -36,19 +36,44 @@ def make_visited_map_channel(obs: dict, visited_tiles: set, stage: int) -> np.nd
     return ch
 
 
-def make_local_grid_channel(obs: dict) -> np.ndarray:
+def _get_tile_lut(weights: Optional[dict] = None) -> np.ndarray:
+    if not weights:
+        return _GRID_LUT
+    return np.array([float(weights.get(f"tile_val_{i}", _GRID_LUT[i])) for i in range(8)], dtype=np.float32)
+
+
+def make_local_grid_channel(obs: dict, weights: Optional[dict] = None) -> np.ndarray:
     """Canal espacial 4 (80x120): grade egocêntrica 11x11 (blocos 7x7px centrados no agente)."""
     ch = np.zeros((80, 120), dtype=np.float32)
     lg = obs.get("local_grid")
     if lg is None or len(lg) != 121:
         return ch
-    grid2d = _GRID_LUT[np.clip(lg, 0, 7)].reshape(11, 11)
+    lut = _get_tile_lut(weights)
+    grid2d = lut[np.clip(lg, 0, 7)].reshape(11, 11)
     # 11 * 7 = 77px -> centraliza em 80x120 (y0=1, x0=21)
     up = np.repeat(np.repeat(grid2d, 7, axis=0), 7, axis=1)
     ch[1:78, 21:98] = up
     # Marca o jogador exatamente no centro (bloco [5,5]) com 1.0
     ch[1 + 5 * 7 : 1 + 6 * 7, 21 + 5 * 7 : 21 + 6 * 7] = 1.0
     return ch
+
+
+# Coordenadas relativas fixas (dx/5, dy/5) dos 121 blocos no raio 5 (-5..+5)
+_RAD5_DX = np.array([(dx / 5.0) for _dy in range(-5, 6) for dx in range(-5, 6)], dtype=np.float32)
+_RAD5_DY = np.array([(dy / 5.0) for dy in range(-5, 6) for _dx in range(-5, 6)], dtype=np.float32)
+
+
+def make_rad5_xy_val_vec(obs: dict, weights: Optional[dict] = None) -> np.ndarray:
+    """Vetor 363 floats: (dx/5, dy/5, valor_modular) para cada um dos 121 tiles/colisões no raio de 5 blocos."""
+    v = np.zeros((121, 3), dtype=np.float32)
+    lg = obs.get("local_grid")
+    if lg is None or len(lg) != 121:
+        return v.reshape(-1)
+    lut = _get_tile_lut(weights)
+    v[:, 0] = _RAD5_DX
+    v[:, 1] = _RAD5_DY
+    v[:, 2] = lut[np.clip(lg, 0, 7)]
+    return v.reshape(-1)
 
 
 def _quad_unexplored(obs: dict, visited_tiles: set) -> Tuple[float, float, float, float]:
@@ -334,7 +359,7 @@ class FireRedEnv:
         for _ in range(self.frame_stack):
             self.stack.append(g)
         vmap = make_visited_map_channel(obs, self.tracker.visited_tiles, self.stage)
-        lgrid = make_local_grid_channel(obs)
+        lgrid = make_local_grid_channel(obs, self.tracker.weights)
         return np.stack(list(self.stack) + [vmap, lgrid], axis=0), encode_state_vector(obs, self._build_ctx(obs)), obs
 
     def step(self, action: int, want_rgb: bool = False):
@@ -363,7 +388,7 @@ class FireRedEnv:
         g = obs["screen_gray"].astype(np.float32) / 255.0
         self.stack.append(g)
         vmap = make_visited_map_channel(obs, self.tracker.visited_tiles, self.stage)
-        lgrid = make_local_grid_channel(obs)
+        lgrid = make_local_grid_channel(obs, self.tracker.weights)
         frames_arr = np.stack(list(self.stack) + [vmap, lgrid], axis=0)
         state_vec = encode_state_vector(obs, self._build_ctx(obs))
         info = {
@@ -384,6 +409,11 @@ class FireRedEnv:
                 break
             v[i] = (float(a) + 1.0) / float(NUM_ACTIONS)
         return v
+
+    def rad5_xy_vec(self) -> np.ndarray:
+        if self.last_obs is None:
+            return np.zeros(363, dtype=np.float32)
+        return make_rad5_xy_val_vec(self.last_obs, self.tracker.weights)
 
     def close(self) -> None:
         if self.proc is not None:

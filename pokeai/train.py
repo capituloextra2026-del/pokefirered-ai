@@ -62,12 +62,13 @@ def run_showcase_loop(
                 ft = torch.as_tensor(frames[None], dtype=torch.float32, device=device)
                 st = torch.as_tensor(state[None], dtype=torch.float32, device=device)
                 ah = torch.as_tensor(env.action_hist_vec()[None], dtype=torch.float32, device=device)
+                r5 = torch.as_tensor(env.rad5_xy_vec()[None], dtype=torch.float32, device=device)
                 with policy_lock:
                     policy.set_sensor_toggles(dash.sensor_toggles)
                     policy.thought_cycles = dash.thought_cycles
                     policy.trace_k = dash.trace_k
                     policy.action_hist_k = dash.action_hist_k
-                    action, _, _, acts = policy.act(ft, st, deterministic=dash.deterministic, capture=True, act_hist=ah)
+                    action, _, _, acts = policy.act(ft, st, deterministic=dash.deterministic, capture=True, act_hist=ah, rad5_xy=r5)
                     ln = policy.last_layer_neurons[0].cpu().numpy()
                     lmult = float(dash.reward_weights.get("layer_depth_mult", 0.25))
                     ppn = float(dash.reward_weights.get("pts_per_neuron", 0.00001))
@@ -337,11 +338,12 @@ def main():
                 ft = torch.as_tensor(frames, dtype=torch.float32, device=device)
                 st = torch.as_tensor(states, dtype=torch.float32, device=device)
                 ah_batch = torch.as_tensor(np.stack([_e.action_hist_vec() for _e in vec.envs], axis=0), dtype=torch.float32, device=device)
+                r5_batch = torch.as_tensor(np.stack([_e.rad5_xy_vec() for _e in vec.envs], axis=0), dtype=torch.float32, device=device)
                 with policy_lock:
                     policy.thought_cycles = dash.thought_cycles
                     policy.trace_k = dash.trace_k
                     policy.action_hist_k = dash.action_hist_k
-                    act, lp, val, _ = policy.act(ft, st, act_hist=ah_batch)
+                    act, lp, val, _ = policy.act(ft, st, act_hist=ah_batch, rad5_xy=r5_batch)
                     ln_batch = policy.last_layer_neurons.cpu().numpy()  # [N, L]
                 act_np = act.cpu().numpy()
                 fired_per_env = ln_batch.sum(axis=1)

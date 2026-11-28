@@ -374,6 +374,10 @@ const WEIGHT_GROUPS = [
   { title: "Batalha & Disciplina", color: "var(--warn)", fields: [
     ["battle_dmg","Dano batalha",2.5],["battle_ko","Nocaute (KO)",4.0],["hp_loss","Perda HP",-0.8],["hp_heal","Cura útil",1.5],
     ["faint_pen","Desmaio",-3.0],["blackout_pen","Blackout",-10.0],["badge_gain","Insígnia",50.0],["step_pen","Custo/passo",-0.01],["stuck_pen","Travado/loop",-0.05],["wall_bump","Bater parede",-0.08],["pts_per_neuron","Pts/Neurônio",0.00001],["layer_depth_mult","Mult. Camada",0.25]
+  ]},
+  { title: "Valores Raio 5 Blocos (XY + Colisão)", color: "#38bdf8", fields: [
+    ["tile_val_0","Livre",0.12],["tile_val_1","Parede/Col.",0.0],["tile_val_2","Porta/Warp",0.98],["tile_val_3","Mato alto",0.38],
+    ["tile_val_4","Água",0.52],["tile_val_5","Pulo/Ledge",0.66],["tile_val_6","NPC",0.80],["tile_val_7","Item chão",0.90]
   ]}
 ];
 const WEIGHT_FIELDS = WEIGHT_GROUPS.flatMap(g => g.fields);
