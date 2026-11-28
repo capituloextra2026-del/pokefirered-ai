@@ -173,6 +173,7 @@ DEFAULT_WEIGHTS: Dict[str, float] = {
     "save_game": 8.0,
     "save_cooldown_s": 120.0,
     "cutscene_event": 12.0,
+    "cutscene_mult_step": 0.25,
     "coord_event": 8.0,
     "event_approach_mult": 0.40,
     "trainer_battle_start": 15.0,
@@ -541,4 +542,7 @@ class RewardTracker:
 
         goal_reached = cur_map in cfg["goal_maps"] or (self.stage == 5 and badges > 0)
         total = sum(parts.values())
+        cs_cnt = len(self.seen_cutscenes) + len(self.seen_coord_events)
+        if cs_cnt > 0 and total > 0.0:
+            total *= (1.0 + cs_cnt * w.get("cutscene_mult_step", 0.25))
         return total, parts, goal_reached
