@@ -119,9 +119,11 @@ ADJ_SIZE = struct.calcsize(ADJ_FMT)
 MAP_GEO_FMT = "<HHBB"          # 6 bytes (map_width, map_height, map_conn_mask, player_elevation)
 LOCAL_GRID_BYTES = 121         # 11 x 11
 BATTLE_HDR_FMT = "<10B"        # 10 bytes (flags, act_cur, mov_cur, active_idx, pt1, pt2, et1, et2, pst, est)
-BAG_DEX_FMT = "<6BHH"          # 10 bytes (balls, pots, heals, key_mask, hm_mask, pstat_mask, dex_seen, dex_caught)
+BAG_DEX_FMT = "<6BHH3B"        # 13 bytes (balls, pots, heals, key_mask, hm_mask, pstat_mask, dex_seen, dex_caught, menu_id, menu_cursor, menu_option)
 TILE_KIND_NAMES = ["Livre", "Parede", "Porta/Warp", "Mato", "Água", "Pulo", "NPC", "Item"]
 FACING_NAMES = {0: "—", 1: "↓", 2: "↑", 3: "←", 4: "→"}
+MENU_NAMES = {0: "Livre", 1: "Start Menu", 2: "Mochila", 3: "Equipe", 4: "Submenu", 5: "Diálogo/Escolha", 6: "Batalha"}
+START_OPT_NAMES = {0: "Pokédex", 1: "Pokémon", 2: "Mochila", 3: "Treinador", 4: "Salvar", 5: "Opções", 6: "Sair", 7: "Retirar"}
 SCREEN_BYTES = 120 * 80
 OBS_STRUCT_SIZE = (
     struct.calcsize(HEADER_FMT)
@@ -193,6 +195,7 @@ def parse_obs(raw: bytes) -> dict:
     (
         pokeballs_count, potions_count, status_heals_count,
         key_items_mask, hm_mask, party_status_mask, dex_seen, dex_caught,
+        menu_id, menu_cursor, menu_option,
     ) = struct.unpack_from(BAG_DEX_FMT, raw, off)
     off += struct.calcsize(BAG_DEX_FMT)
     screen_gray = np.frombuffer(raw, dtype=np.uint8, count=SCREEN_BYTES, offset=off).reshape(80, 120).copy()
@@ -245,6 +248,11 @@ def parse_obs(raw: bytes) -> dict:
         "party_status_mask": party_status_mask,
         "dex_seen": dex_seen,
         "dex_caught": dex_caught,
+        "menu_id": menu_id,
+        "menu_name": MENU_NAMES.get(menu_id, "Menu"),
+        "menu_cursor": menu_cursor,
+        "menu_option": menu_option,
+        "menu_option_name": START_OPT_NAMES.get(menu_option, f"Op#{menu_option}") if menu_id == 1 else f"Cur#{menu_cursor}",
         "screen_gray": screen_gray,
     }
 

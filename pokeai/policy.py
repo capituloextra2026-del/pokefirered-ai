@@ -9,7 +9,7 @@ ACTION_NAMES = ["NADA", "A", "B", "START", "↑", "↓", "←", "→", "SELECT"]
 ACTION_KEYS = [0x000, 0x001, 0x002, 0x008, 0x040, 0x080, 0x020, 0x010, 0x004]
 NUM_ACTIONS = len(ACTION_KEYS)
 FRAME_CHANNELS = 5
-STATE_DIM = 132
+STATE_DIM = 135
 
 # Grupos modulares de sensores (ligar/desligar ao vivo no Dashboard sem perder pesos)
 SENSOR_SLICES: Dict[str, Tuple[int, int]] = {
@@ -18,7 +18,7 @@ SENSOR_SLICES: Dict[str, Tuple[int, int]] = {
     "battle_tactics": (66, 96),   # golpes, PP, poder, tipos, efetividade Gen 3, cursores
     "bag_pokedex":    (96, 108),  # Pokébolas, Poções, HMs, itens-chave, Pokédex
     "story_flags":    (108, 124), # flags de história bits 8..22 + menu_open
-    "temporal_mem":   (124, 132), # última ação, travado, tempo s/ ponto, progresso ep + próximo objetivo
+    "temporal_mem":   (124, 135), # última ação, travado, tempo s/ ponto, objetivo + menu_id/cursor/opção
 }
 
 DEFAULT_SENSOR_TOGGLES: Dict[str, bool] = {k: True for k in SENSOR_SLICES}
@@ -225,6 +225,9 @@ def encode_state_vector(obs: dict, ctx: Optional[dict] = None) -> np.ndarray:
             v[129] = max(-1.0, min(1.0, dx_w / 32.0))
             v[130] = max(-1.0, min(1.0, dy_w / 32.0))
             v[131] = min((abs(dx_w) + abs(dy_w)) / 64.0, 1.0)
+    v[132] = obs.get("menu_id", 0) / 6.0
+    v[133] = min(obs.get("menu_cursor", 0) / 8.0, 1.0)
+    v[134] = min(obs.get("menu_option", 0) / 8.0, 1.0)
     return v
 
 
