@@ -36,6 +36,9 @@ class DashboardState:
             "use_transformer": True,
             "use_action_masking": True,
             "use_symlog": True,
+            "use_hybrid": True,
+            "hybrid_assist": 0.35,
+            "use_go_explore": True,
             "rnd_coef": 0.05,
             "sil_coef": 0.10,
             "attn_strength": 1.0,
@@ -199,7 +202,11 @@ def start_dashboard_server(state: DashboardState, host: str = "127.0.0.1", port:
                             state.env_vars["use_action_masking"] = bool(ev["use_action_masking"])
                         if "use_symlog" in ev:
                             state.env_vars["use_symlog"] = bool(ev["use_symlog"])
-                        for fk, lo, hi in (("rnd_coef", 0.0, 1.0), ("sil_coef", 0.0, 1.0), ("attn_strength", 0.0, 4.0), ("lr", 1e-6, 1e-2), ("ent_coef", 0.0, 0.5), ("gamma", 0.5, 0.9999), ("clip_eps", 0.02, 0.5)):
+                        if "use_hybrid" in ev:
+                            state.env_vars["use_hybrid"] = bool(ev["use_hybrid"])
+                        if "use_go_explore" in ev:
+                            state.env_vars["use_go_explore"] = bool(ev["use_go_explore"])
+                        for fk, lo, hi in (("hybrid_assist", 0.0, 1.0), ("rnd_coef", 0.0, 1.0), ("sil_coef", 0.0, 1.0), ("attn_strength", 0.0, 4.0), ("lr", 1e-6, 1e-2), ("ent_coef", 0.0, 0.5), ("gamma", 0.5, 0.9999), ("clip_eps", 0.02, 0.5)):
                             if fk in ev:
                                 try:
                                     state.env_vars[fk] = max(lo, min(hi, float(ev[fk])))

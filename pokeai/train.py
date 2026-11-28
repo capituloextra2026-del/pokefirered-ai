@@ -9,6 +9,7 @@ import torch
 
 from .dashboard.server import DashboardState, start_dashboard_server
 from .env import FireRedEnv
+from .hybrid import CampaignRewardMachine, GoExploreArchive, TopologicalNavigator, symbolic_macro_action
 from .policy import (
     ACTION_NAMES,
     DEFAULT_SENSOR_TOGGLES,
@@ -48,8 +49,10 @@ def run_showcase_loop(
 ):
     """Processo dedicado que roda a melhor política em tempo real com RGB + ativações + sensores."""
     env = FireRedEnv(exe_path, ckpt_path, stage=stage, frameskip=frameskip, workdir=work_dir)
+    show_nav = TopologicalNavigator()
     try:
         frames, state, obs = env.reset()
+        show_nav.observe(obs)
         cur_map = (obs["map_group"], obs["map_num"])
         explored = [(obs["x"], obs["y"])]
         while not stop_evt.is_set():
@@ -102,6 +105,8 @@ def run_showcase_loop(
                     time.sleep(0.2)
                 continue
             obs = info["obs"]
+            show_nav.observe(obs)
+            rm_goal, _ = CampaignRewardMachine.current_subgoal(obs)
             if info["rgb"] is not None:
                 dash.update_frame(info["rgb"])
             new_map = (obs["map_group"], obs["map_num"])
@@ -132,6 +137,7 @@ def run_showcase_loop(
                 local_grid=lg.tolist() if lg is not None else [],
                 game={
                     "map_name": map_label(obs["map_group"], obs["map_num"]),
+                    "rm_goal": rm_goal,
                     "map_stay_s": round(env.tracker.map_stay_steps / 2.5, 1),
                     "map_limit_s": float(dash.reward_weights.get("map_stay_limit_s", 45.0)),
                     "ep_s": round(env.step_count / 2.5, 1),
@@ -313,6 +319,8 @@ def main():
 
     vec = VecFireRedEnv(dash.num_envs, args.exe, ckpt_path, stage=args.stage, frameskip=args.frameskip, work_root=os.path.join(run_dir, "envs"))
     frames, states, _ = vec.reset()
+    navs: Dict[int, TopologicalNavigator] = {}
+    go_archive = GoExploreArchive(os.path.join(proj_root, "checkpoints", "go_explore"))
     T = args.rollout
     recent_returns = []
     hist_steps, hist_ret, hist_pg, hist_ent = [], [], [], []
@@ -390,6 +398,18 @@ def main():
                     _e.ai_mem = new_mems[_idx]
                     ln_batch = policy.last_layer_neurons.cpu().numpy()  # [N, L]
                 act_np = act.cpu().numpy()
+                use_hyb = bool(dash.env_vars.get("use_hybrid", True))
+                hyb_prob = float(dash.env_vars.get("hybrid_assist", 0.35))
+                if use_hyb and hyb_prob > 0.0:
+                    for _ei, _e in enumerate(vec.envs):
+                        _nav = navs.setdefault(_ei, TopologicalNavigator())
+                        _o = _e.last_obs or {}
+                        _nav.observe(_o)
+                        if np.random.random() < hyb_prob:
+                            _sa = symbolic_macro_action(_o, _nav, _e.tracker.visited_tiles)
+                            if _sa is not None and am_np[_ei, _sa]:
+                                act_np[_ei] = _sa
+                                buf_lp[t, _ei] = float(torch.log_softmax(policy(ft[_ei:_ei+1], st[_ei:_ei+1], action_mask=am_t[_ei:_ei+1])[0], dim=-1)[0, _sa].item())
                 fired_per_env = ln_batch.sum(axis=1)
                 for _ai, _fn in zip(act_np, fired_per_env):
                     idx_a = int(_ai) % len(ACTION_NAMES)
@@ -402,6 +422,10 @@ def main():
                 want_ids = dash.watched_envs if (t % 4 == 0 and dash.watched_envs) else None
                 prev_xy = [((_e.last_obs or {}).get("x", 0), (_e.last_obs or {}).get("y", 0)) for _e in vec.envs]
                 frames, states, rew, done, infos = vec.step(act_np, rgb_ids=want_ids)
+                if bool(dash.env_vars.get("use_go_explore", True)):
+                    for _ei, _e in enumerate(vec.envs):
+                        if _e.last_obs is not None:
+                            go_archive.maybe_archive(_e, _e.last_obs)
                 for _i, _inf in enumerate(infos):
                     _no = _inf.get("obs") or {}
                     _dx = max(-1.0, min(1.0, float(_no.get("x", 0) - prev_xy[_i][0])))
@@ -528,6 +552,7 @@ def main():
                 species_caught=len(all_caught),
                 explained_var=round(stats.get("explained_var", 0.0), 3),
                 grad_norm=round(stats.get("grad_norm", 0.0), 3),
+                go_cells=len(go_archive.cells),
                 history={"steps": hist_steps[-80:], "mean_return": hist_ret[-80:], "pg_loss": hist_pg[-80:], "entropy": hist_ent[-80:]},
             )
             with open(metrics_path, "a", encoding="utf-8") as mf:

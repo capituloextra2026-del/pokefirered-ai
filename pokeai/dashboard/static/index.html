@@ -183,6 +183,7 @@
     <div class="card">
       <h2><span>Estado do Jogo (RAM Direta)</span><span class="pill" id="st-battle">Overworld</span></h2>
       <div class="row"><span>Mapa / Saídas</span><strong id="g-map">—</strong></div>
+      <div class="row"><span>Subobjetivo (RM)</span><strong id="g-rm" style="color:#facc15;font-family:Consolas,monospace;font-size:11px">—</strong></div>
       <div class="row"><span>Posição (X, Y) / Dir</span><strong id="g-pos">0, 0 (—)</strong></div>
       <div class="row"><span>Tiles 4 Dir.</span><strong id="g-adj" style="font-family:Consolas,monospace;font-size:11px;color:var(--cyan)">—</strong></div>
       <div class="row"><span>Visão no Mapa</span><span id="g-ents" class="chips" style="justify-content:flex-end">—</span></div>
@@ -244,6 +245,9 @@
       <label class="sensor-toggle"><span>Transformer</span><input id="ev-use_transformer" type="checkbox" checked /></label>
       <label class="sensor-toggle"><span>Action Mask</span><input id="ev-use_action_masking" type="checkbox" checked /></label>
       <label class="sensor-toggle"><span>Symlog</span><input id="ev-use_symlog" type="checkbox" checked /></label>
+      <label class="sensor-toggle"><span>Híbrido (A*+Macro)</span><input id="ev-use_hybrid" type="checkbox" checked /></label>
+      <label class="sensor-toggle"><span>Assist. A*</span><input id="ev-hybrid_assist" type="number" step="0.05" min="0" max="1" value="0.35" style="width:58px;background:#0f172a;color:var(--fg);border:1px solid #334155;border-radius:4px;padding:2px 4px" /></label>
+      <label class="sensor-toggle"><span>Go-Explore</span><input id="ev-use_go_explore" type="checkbox" checked /></label>
       <label class="sensor-toggle"><span>RND Curios.</span><input id="ev-rnd_coef" type="number" step="0.01" min="0" max="1" value="0.05" style="width:62px;background:#0f172a;color:var(--fg);border:1px solid #334155;border-radius:4px;padding:2px 4px" /></label>
       <label class="sensor-toggle"><span>SIL Imitação</span><input id="ev-sil_coef" type="number" step="0.02" min="0" max="1" value="0.10" style="width:62px;background:#0f172a;color:var(--fg);border:1px solid #334155;border-radius:4px;padding:2px 4px" /></label>
       <label class="sensor-toggle"><span>Força Attn</span><input id="ev-attn_strength" type="number" step="0.1" min="0" max="4" value="1.0" style="width:62px;background:#0f172a;color:var(--fg);border:1px solid #334155;border-radius:4px;padding:2px 4px" /></label>
@@ -464,6 +468,9 @@ function applyEnvVars() {
     use_transformer: document.getElementById("ev-use_transformer").checked,
     use_action_masking: document.getElementById("ev-use_action_masking").checked,
     use_symlog: document.getElementById("ev-use_symlog").checked,
+    use_hybrid: document.getElementById("ev-use_hybrid").checked,
+    hybrid_assist: parseFloat(document.getElementById("ev-hybrid_assist").value) || 0,
+    use_go_explore: document.getElementById("ev-use_go_explore").checked,
     rnd_coef: parseFloat(document.getElementById("ev-rnd_coef").value) || 0,
     sil_coef: parseFloat(document.getElementById("ev-sil_coef").value) || 0,
     attn_strength: parseFloat(document.getElementById("ev-attn_strength").value) || 0,
@@ -518,7 +525,11 @@ function hydrateConfigs(d) {
     if (uam && d.env_vars.use_action_masking !== undefined) uam.checked = !!d.env_vars.use_action_masking;
     const usy = document.getElementById("ev-use_symlog");
     if (usy && d.env_vars.use_symlog !== undefined) usy.checked = !!d.env_vars.use_symlog;
-    ["rnd_coef","sil_coef","attn_strength","frameskip","lr","ent_coef","gamma","clip_eps"].forEach(k => {
+    const uhy = document.getElementById("ev-use_hybrid");
+    if (uhy && d.env_vars.use_hybrid !== undefined) uhy.checked = !!d.env_vars.use_hybrid;
+    const uge = document.getElementById("ev-use_go_explore");
+    if (uge && d.env_vars.use_go_explore !== undefined) uge.checked = !!d.env_vars.use_go_explore;
+    ["hybrid_assist","rnd_coef","sil_coef","attn_strength","frameskip","lr","ent_coef","gamma","clip_eps"].forEach(k => {
       const el = document.getElementById("ev-" + k);
       if (el && el !== active && d.env_vars[k] !== undefined) el.value = d.env_vars[k];
     });
@@ -818,6 +829,8 @@ function render(d) {
   const ms = g.map_stay_s ?? 0, ml = g.map_limit_s ?? 45;
   const overTag = (ml > 0 && ms > ml) ? ` ⚠${ms.toFixed(0)}/${ml}s` : (ml > 0 ? ` (${ms.toFixed(0)}/${ml}s)` : "");
   document.getElementById("g-map").textContent = `${g.map_name || "—"} [${conns}]${overTag}`;
+  const rmEl = document.getElementById("g-rm");
+  if (rmEl) rmEl.textContent = `${g.rm_goal || "—"} (GoExp: ${d.go_cells ?? 0})`;
   document.getElementById("g-pos").textContent = `${g.x ?? 0}, ${g.y ?? 0} (${g.facing || "—"})`;
   const adj = g.adj_names || ["—","—","—","—"];
   document.getElementById("g-adj").textContent = `↑${adj[0]} ↓${adj[1]} ←${adj[2]} →${adj[3]}`;
