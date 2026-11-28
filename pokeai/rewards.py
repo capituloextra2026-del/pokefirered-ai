@@ -426,7 +426,7 @@ class RewardTracker:
                 gt_cnt = self.global_talked_tiles.get(pos, 0) + 1
                 self.global_talked_tiles[pos] = gt_cnt
                 parts["dialog"] += w["dialog_new"] + (w["dialog_global"] / (gt_cnt ** 0.5))
-            else:
+            elif not (cur_map == MAP_OAK_LAB and self.max_party_count == 0):
                 parts["dialog"] += max(-0.60, w["dialog_repeat"] * (cnt - 1))
         self.last_dialog = obs["dialog_active"]
         self.last_save_counter = obs.get("menu_state", 0)
