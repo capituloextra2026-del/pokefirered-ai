@@ -65,11 +65,15 @@
       <span>GPU: <strong id="st-dev" style="color:var(--ok)">CUDA</strong></span>
     </div>
     <div class="btns">
-      <label style="display:flex;align-items:center;gap:5px;font-size:12px;color:var(--muted)">
-        Ep:
-        <input id="inp-maxsteps" type="number" min="20" max="10000" step="50" value="400"
-          style="width:68px;background:#080e1c;color:var(--fg);border:1px solid #334155;border-radius:6px;padding:4px 6px;font-family:Consolas,monospace" />
-        <button onclick="applyMaxSteps()" title="150 passos ≈ 1 min de jogo">Aplicar</button>
+      <label style="display:flex;align-items:center;gap:4px;font-size:12px;color:var(--muted)">
+        Tempo Ep(s):
+        <input id="inp-epsec" type="number" min="10" max="3600" step="10" value="160"
+          style="width:62px;background:#080e1c;color:var(--fg);border:1px solid #334155;border-radius:6px;padding:4px 6px;font-family:Consolas,monospace" />
+        <button onclick="applyEpSec()">Aplicar</button>
+        <button onclick="setEpSec(60)" title="1 minuto de jogo">1m</button>
+        <button onclick="setEpSec(180)" title="3 minutos de jogo">3m</button>
+        <button onclick="setEpSec(300)" title="5 minutos de jogo">5m</button>
+        <button onclick="setEpSec(600)" title="10 minutos de jogo">10m</button>
       </label>
       <button id="btn-pause" onclick="togglePause()">Pausar</button>
       <button id="btn-det" onclick="toggleDet()">Modo: Estocástico</button>
@@ -157,9 +161,13 @@ function sendCtrl(obj) {
 }
 function togglePause() { curPaused = !curPaused; sendCtrl({paused: curPaused}); }
 function toggleDet() { curDet = !curDet; sendCtrl({deterministic: curDet}); }
-function applyMaxSteps() {
-  const v = parseInt(document.getElementById("inp-maxsteps").value, 10);
-  if (v >= 20) sendCtrl({max_steps: v});
+function setEpSec(sec) {
+  document.getElementById("inp-epsec").value = sec;
+  applyEpSec();
+}
+function applyEpSec() {
+  const sec = parseInt(document.getElementById("inp-epsec").value, 10);
+  if (sec >= 10) sendCtrl({max_steps: Math.round(sec * 2.5)});
 }
 const WEIGHT_FIELDS = [
   ["tile_new","Tile novo",0.25],["tile_global","Bônus global tile",0.35],["tile_revisit","Tile repetido",-0.015],
@@ -176,8 +184,8 @@ document.getElementById("weights-grid").innerHTML = WEIGHT_FIELDS.map(([k, lbl, 
 function applyAllWeights() {
   const rw = {};
   WEIGHT_FIELDS.forEach(([k]) => { rw[k] = parseFloat(document.getElementById("w-" + k).value) || 0; });
-  const ms = parseInt(document.getElementById("inp-maxsteps").value, 10);
-  sendCtrl({ max_steps: ms >= 20 ? ms : 400, reward_weights: rw });
+  const sec = parseInt(document.getElementById("inp-epsec").value, 10);
+  sendCtrl({ max_steps: sec >= 10 ? Math.round(sec * 2.5) : 400, reward_weights: rw });
 }
 
 function drawNN(acts) {
