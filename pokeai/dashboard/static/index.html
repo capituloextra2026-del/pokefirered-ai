@@ -189,6 +189,7 @@
       <h2><span>Estado do Jogo (RAM Direta)</span><span class="pill" id="st-battle">Overworld</span></h2>
       <div class="row"><span>Mapa / Saídas</span><strong id="g-map">—</strong></div>
       <div class="row"><span>Subobjetivo (RM)</span><strong id="g-rm" style="color:#facc15;font-family:Consolas,monospace;font-size:11px">—</strong></div>
+      <div class="row"><span>Janela / Texto</span><strong id="g-wintxt" style="color:var(--cyan);font-family:Consolas,monospace;font-size:10.5px;max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">—</strong></div>
       <div class="row"><span>Posição (X, Y) / Dir</span><strong id="g-pos">0, 0 (—)</strong></div>
       <div class="row"><span>Tiles 4 Dir.</span><strong id="g-adj" style="font-family:Consolas,monospace;font-size:11px;color:var(--cyan)">—</strong></div>
       <div class="row"><span>Visão no Mapa</span><span id="g-ents" class="chips" style="justify-content:flex-end">—</span></div>
@@ -898,6 +899,8 @@ function render(d) {
   document.getElementById("g-map").textContent = `${g.map_name || "—"} [${conns}]${overTag}`;
   const rmEl = document.getElementById("g-rm");
   if (rmEl) rmEl.textContent = `${g.rm_goal || "—"} (GoExp: ${d.go_cells ?? 0})`;
+  const wtEl = document.getElementById("g-wintxt");
+  if (wtEl) wtEl.textContent = g.window_text || "—";
   const evs = d.env_vars || {};
   const arm = document.getElementById("arch-rm"); if (arm) arm.textContent = g.rm_goal || "—";
   const age = document.getElementById("arch-ge"); if (age) age.textContent = `${d.go_cells ?? 0} células`;

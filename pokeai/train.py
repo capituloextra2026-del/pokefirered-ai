@@ -157,6 +157,7 @@ def run_showcase_loop(
                     "menu_name": obs.get("menu_name", "Livre"),
                     "menu_cursor": obs.get("menu_cursor", 0),
                     "menu_option_name": obs.get("menu_option_name", ""),
+                    "window_text": obs.get("window_text", ""),
                     "battle_flags": obs.get("battle_flags", 0),
                     "battle_action_cursor": obs.get("battle_action_cursor", 0),
                     "battle_move_cursor": obs.get("battle_move_cursor", 0),

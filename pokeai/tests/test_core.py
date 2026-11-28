@@ -30,7 +30,7 @@ def _fake_obs(mg=4, mn=1, x=3, y=3, party_count=0, level=0, hp=20, max_hp=20, ex
 
 
 def test_obs_v2_size_and_parse():
-    assert OBS_STRUCT_SIZE == 9957
+    assert OBS_STRUCT_SIZE == 10085
     obs = parse_obs(bytes(OBS_STRUCT_SIZE))
     assert obs["local_grid"].shape == (121,)
     assert len(obs["active_moves"]) == 4
