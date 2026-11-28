@@ -85,41 +85,63 @@ class FireRedPolicy(nn.Module):
         self.critic = nn.Linear(h2, 1)
 
     @torch.no_grad()
-    def grow_hidden(self, add_h1: int = 64, add_h2: int = 32) -> Tuple[int, int]:
-        """Expande MLP1 e MLP2 preservando 100% dos pesos já aprendidos (Net2Wider)."""
+    def resize_hidden(self, layer: str, delta: int) -> Tuple[int, int]:
+        """Adiciona ou remove neurônios modularmente em MLP1 ou MLP2 preservando os pesos mais importantes."""
         dev = self.fc1.weight.device
         old_h1, old_h2 = self.fc1.out_features, self.fc2.out_features
-        new_h1, new_h2 = min(1024, old_h1 + add_h1), min(512, old_h2 + add_h2)
-        if new_h1 == old_h1 and new_h2 == old_h2:
-            return old_h1, old_h2
+        if layer == "mlp1":
+            new_h1 = max(32, min(1024, old_h1 + delta))
+            if new_h1 == old_h1:
+                return old_h1, old_h2
+            nfc1 = nn.Linear(self.fc1.in_features, new_h1, device=dev)
+            nfc2 = nn.Linear(new_h1, old_h2, device=dev)
+            if new_h1 > old_h1:
+                nfc1.weight[:old_h1].copy_(self.fc1.weight)
+                nfc1.bias[:old_h1].copy_(self.fc1.bias)
+                nfc1.weight[old_h1:].mul_(0.05)
+                nfc1.bias[old_h1:].zero_()
+                nfc2.weight[:, :old_h1].copy_(self.fc2.weight)
+                nfc2.weight[:, old_h1:].zero_()
+            else:
+                keep = torch.topk(self.fc1.weight.abs().sum(dim=1), new_h1, largest=True).indices.sort().values
+                nfc1.weight.copy_(self.fc1.weight[keep])
+                nfc1.bias.copy_(self.fc1.bias[keep])
+                nfc2.weight.copy_(self.fc2.weight[:, keep])
+            nfc2.bias.copy_(self.fc2.bias)
+            self.fc1, self.fc2 = nfc1, nfc2
+            self.h1_dim = new_h1
+        elif layer == "mlp2":
+            new_h2 = max(32, min(512, old_h2 + delta))
+            if new_h2 == old_h2:
+                return old_h1, old_h2
+            nfc2 = nn.Linear(old_h1, new_h2, device=dev)
+            nact = nn.Linear(new_h2, self.actor.out_features, device=dev)
+            ncri = nn.Linear(new_h2, 1, device=dev)
+            if new_h2 > old_h2:
+                nfc2.weight[:old_h2].copy_(self.fc2.weight)
+                nfc2.bias[:old_h2].copy_(self.fc2.bias)
+                nfc2.weight[old_h2:].mul_(0.05)
+                nfc2.bias[old_h2:].zero_()
+                nact.weight[:, :old_h2].copy_(self.actor.weight)
+                nact.weight[:, old_h2:].zero_()
+                ncri.weight[:, :old_h2].copy_(self.critic.weight)
+                ncri.weight[:, old_h2:].zero_()
+            else:
+                keep = torch.topk(self.fc2.weight.abs().sum(dim=1), new_h2, largest=True).indices.sort().values
+                nfc2.weight.copy_(self.fc2.weight[keep])
+                nfc2.bias.copy_(self.fc2.bias[keep])
+                nact.weight.copy_(self.actor.weight[:, keep])
+                ncri.weight.copy_(self.critic.weight[:, keep])
+            nact.bias.copy_(self.actor.bias)
+            ncri.bias.copy_(self.critic.bias)
+            self.fc2, self.actor, self.critic = nfc2, nact, ncri
+            self.h2_dim = new_h2
+        return self.h1_dim, self.h2_dim
 
-        nfc1 = nn.Linear(self.fc1.in_features, new_h1, device=dev)
-        nfc1.weight[:old_h1].copy_(self.fc1.weight)
-        nfc1.bias[:old_h1].copy_(self.fc1.bias)
-        nfc1.weight[old_h1:].mul_(0.05)
-        nfc1.bias[old_h1:].zero_()
-
-        nfc2 = nn.Linear(new_h1, new_h2, device=dev)
-        nfc2.weight[:old_h2, :old_h1].copy_(self.fc2.weight)
-        nfc2.weight[:old_h2, old_h1:].zero_()
-        nfc2.bias[:old_h2].copy_(self.fc2.bias)
-        nfc2.weight[old_h2:].mul_(0.05)
-        nfc2.bias[old_h2:].zero_()
-
-        nact = nn.Linear(new_h2, self.actor.out_features, device=dev)
-        nact.weight[:, :old_h2].copy_(self.actor.weight)
-        nact.weight[:, old_h2:].zero_()
-        nact.bias.copy_(self.actor.bias)
-
-        ncri = nn.Linear(new_h2, 1, device=dev)
-        ncri.weight[:, :old_h2].copy_(self.critic.weight)
-        ncri.weight[:, old_h2:].zero_()
-        ncri.bias.copy_(self.critic.bias)
-
-        self.fc1, self.fc2, self.actor, self.critic = nfc1, nfc2, nact, ncri
-        self.h1_dim, self.h2_dim = new_h1, new_h2
-        self.vis_nodes = min(32, self.vis_nodes + 4)
-        return new_h1, new_h2
+    @torch.no_grad()
+    def grow_hidden(self, add_h1: int = 64, add_h2: int = 32) -> Tuple[int, int]:
+        self.resize_hidden("mlp1", add_h1)
+        return self.resize_hidden("mlp2", add_h2)
 
     def forward(
         self, frames: torch.Tensor, state: torch.Tensor, capture: bool = False
@@ -134,11 +156,13 @@ class FireRedPolicy(nn.Module):
         if capture:
             probs = torch.softmax(logits[0], dim=-1).detach().cpu().tolist()
             st12 = [round(float(x), 3) for x in state[0][:12].detach().cpu().tolist()]
+            vis_h1 = max(6, min(32, self.h1_dim // 16))
+            vis_h2 = max(6, min(32, self.h2_dim // 10))
             acts = {
                 "input_state": st12,
                 "cnn": _pool_1d(c[0], 16),
-                "mlp1": _pool_1d(h1[0], self.vis_nodes),
-                "mlp2": _pool_1d(h2[0], max(12, self.vis_nodes - 4)),
+                "mlp1": _pool_1d(h1[0], vis_h1),
+                "mlp2": _pool_1d(h2[0], vis_h2),
                 "probs": [round(float(p), 4) for p in probs],
                 "value": round(float(value[0].item()), 4),
                 "h1_dim": self.h1_dim,

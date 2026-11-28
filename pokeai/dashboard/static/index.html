@@ -88,8 +88,15 @@
 
     <div class="card">
       <h2>
-        <span>Rede Neural (<span id="nn-dims" style="color:var(--cyan)">MLP1:256 · MLP2:128</span>)</span>
-        <button onclick="sendCtrl({grow_neurons:true})" title="Expande MLP1 (+64) e MLP2 (+32) preservando os pesos já aprendidos">+ Neurônios</button>
+        <span>Rede Neural</span>
+        <span style="display:flex;align-items:center;gap:6px;font-family:Consolas,monospace">
+          <span style="color:var(--cyan)">MLP1:<strong id="nn-h1">256</strong></span>
+          <button onclick="sendCtrl({resize_layer:{layer:'mlp1',delta:-32}})" title="Remover 32 neurônios da MLP1">−</button>
+          <button onclick="sendCtrl({resize_layer:{layer:'mlp1',delta:32}})" title="Adicionar 32 neurônios na MLP1">+</button>
+          <span style="color:var(--ok);margin-left:6px">MLP2:<strong id="nn-h2">128</strong></span>
+          <button onclick="sendCtrl({resize_layer:{layer:'mlp2',delta:-32}})" title="Remover 32 neurônios da MLP2">−</button>
+          <button onclick="sendCtrl({resize_layer:{layer:'mlp2',delta:32}})" title="Adicionar 32 neurônios na MLP2">+</button>
+        </span>
       </h2>
       <canvas id="nn"></canvas>
       <div id="prob-bars"></div>
@@ -314,7 +321,8 @@ function render(d) {
 
   const probs = (d.activations && d.activations.probs) || [];
   if (d.activations && d.activations.h1_dim) {
-    document.getElementById("nn-dims").textContent = `MLP1:${d.activations.h1_dim} · MLP2:${d.activations.h2_dim}`;
+    document.getElementById("nn-h1").textContent = d.activations.h1_dim;
+    document.getElementById("nn-h2").textContent = d.activations.h2_dim;
   }
   document.getElementById("prob-bars").innerHTML = probs.map((p, i) =>
     `<div class="bar-wrap"><span style="width:52px">${ACTIONS[i]}</span><div class="bar-bg"><div class="bar-fill" style="width:${(p*100).toFixed(1)}%"></div></div><span style="width:38px;text-align:right">${(p*100).toFixed(0)}%</span></div>`

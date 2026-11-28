@@ -20,7 +20,7 @@ class DashboardState:
         self.follow_best = True
         self.pinned_env = 0
         self.save_requested = False
-        self.grow_requested = False
+        self.resize_queue = []
         self.max_steps = 400
         self.frame_b64 = ""
         self.payload: Dict[str, Any] = {
@@ -114,8 +114,9 @@ def start_dashboard_server(state: DashboardState, host: str = "127.0.0.1", port:
                         state.deterministic = bool(cmd["deterministic"])
                     if "save" in cmd and cmd["save"]:
                         state.save_requested = True
-                    if "grow_neurons" in cmd and cmd["grow_neurons"]:
-                        state.grow_requested = True
+                    if "resize_layer" in cmd:
+                        rl = cmd["resize_layer"]
+                        state.resize_queue.append((str(rl.get("layer", "")), int(rl.get("delta", 0))))
                     if "pin_env" in cmd:
                         state.follow_best = False
                         state.pinned_env = int(cmd["pin_env"])

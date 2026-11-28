@@ -277,10 +277,13 @@ def main():
             torch.save({"state_dict": policy.state_dict(), "h1": policy.h1_dim, "h2": policy.h2_dim, "total_steps": total_steps}, tmp_pt)
             os.replace(tmp_pt, autosave_path)
 
-            if dash.grow_requested:
-                policy.grow_hidden(64, 32)
+            if dash.resize_queue:
+                with dash.lock:
+                    reqs = list(dash.resize_queue)
+                    dash.resize_queue.clear()
+                for lyr, dlt in reqs:
+                    policy.resize_hidden(lyr, dlt)
                 trainer.optimizer = torch.optim.Adam(policy.parameters(), lr=3e-4, eps=1e-5)
-                dash.grow_requested = False
             if dash.save_requested:
                 torch.save(policy.state_dict(), os.path.join(run_dir, f"policy_{total_steps}.pt"))
                 dash.save_requested = False
