@@ -104,6 +104,9 @@ class PPOTrainer:
         t_dpos = torch.as_tensor(batch["next_dpos"], dtype=torch.float32, device=self.device) if "next_dpos" in batch else None
         t_col = torch.as_tensor(batch["next_col"], dtype=torch.float32, device=self.device) if "next_col" in batch else None
         t_dlg = torch.as_tensor(batch["next_dlg"], dtype=torch.float32, device=self.device) if "next_dlg" in batch else None
+        b_ah = torch.as_tensor(batch["act_hist"], dtype=torch.float32, device=self.device) if "act_hist" in batch else None
+        b_r5 = torch.as_tensor(batch["rad5_xy"], dtype=torch.float32, device=self.device) if "rad5_xy" in batch else None
+        b_mv = torch.as_tensor(batch["mem_vec"], dtype=torch.float32, device=self.device) if "mem_vec" in batch else None
         adv = (adv - adv.mean()) / (adv.std() + 1e-8)
 
         n = frames.shape[0]
@@ -117,7 +120,10 @@ class PPOTrainer:
             for start in range(0, n, mb):
                 idx = perm[start : start + mb]
                 am = masks[idx] if masks is not None else None
-                logits, values, _ = self.policy(frames[idx], states[idx], action_mask=am)
+                ah_i = b_ah[idx] if b_ah is not None else None
+                r5_i = b_r5[idx] if b_r5 is not None else None
+                mv_i = b_mv[idx] if b_mv is not None else None
+                logits, values, _ = self.policy(frames[idx], states[idx], action_mask=am, act_hist=ah_i, rad5_xy=r5_i, mem_vec=mv_i)
                 dist = Categorical(logits=logits)
                 new_logp = dist.log_prob(actions[idx])
                 entropy = dist.entropy().mean()

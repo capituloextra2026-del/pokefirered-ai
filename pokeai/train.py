@@ -376,6 +376,9 @@ def main():
             buf_dpos = np.zeros((T, N, 2), dtype=np.float32)
             buf_col = np.zeros((T, N), dtype=np.float32)
             buf_dlg = np.zeros((T, N), dtype=np.float32)
+            buf_ah = np.zeros((T, N, 256), dtype=np.float32)
+            buf_r5 = np.zeros((T, N, 363), dtype=np.float32)
+            buf_mv = np.zeros((T, N, 256), dtype=np.float32)
 
             use_iam = bool(dash.env_vars.get("use_action_masking", True))
             for t in range(T):
@@ -383,9 +386,15 @@ def main():
                 buf_s[t] = states
                 ft = torch.as_tensor(frames, dtype=torch.float32, device=device)
                 st = torch.as_tensor(states, dtype=torch.float32, device=device)
-                ah_batch = torch.as_tensor(np.stack([_e.action_hist_vec(dash.action_hist_k) for _e in vec.envs], axis=0), dtype=torch.float32, device=device)
-                r5_batch = torch.as_tensor(np.stack([_e.rad5_xy_vec() for _e in vec.envs], axis=0), dtype=torch.float32, device=device)
-                mv_batch = torch.as_tensor(np.stack([_e.ai_mem for _e in vec.envs], axis=0), dtype=torch.float32, device=device)
+                ah_np = np.stack([_e.action_hist_vec(dash.action_hist_k) for _e in vec.envs], axis=0)
+                r5_np = np.stack([_e.rad5_xy_vec() for _e in vec.envs], axis=0)
+                mv_np = np.stack([_e.ai_mem for _e in vec.envs], axis=0)
+                buf_ah[t] = ah_np
+                buf_r5[t] = r5_np
+                buf_mv[t] = mv_np
+                ah_batch = torch.as_tensor(ah_np, dtype=torch.float32, device=device)
+                r5_batch = torch.as_tensor(r5_np, dtype=torch.float32, device=device)
+                mv_batch = torch.as_tensor(mv_np, dtype=torch.float32, device=device)
                 am_np = np.stack([compute_valid_action_mask(_e.last_obs or {}, use_iam) for _e in vec.envs], axis=0)
                 buf_m[t] = am_np
                 am_t = torch.as_tensor(am_np, dtype=torch.bool, device=device)
@@ -518,6 +527,9 @@ def main():
                 "next_dpos": buf_dpos.reshape(-1, 2),
                 "next_col": buf_col.reshape(-1),
                 "next_dlg": buf_dlg.reshape(-1),
+                "act_hist": buf_ah.reshape(-1, 256),
+                "rad5_xy": buf_r5.reshape(-1, 363),
+                "mem_vec": buf_mv.reshape(-1, 256),
             }
             with policy_lock:
                 stats = trainer.update(batch)
