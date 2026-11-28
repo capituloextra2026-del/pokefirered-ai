@@ -58,17 +58,19 @@ class PPOTrainer:
         old_logp = torch.as_tensor(batch["log_probs"], dtype=torch.float32, device=self.device)
         returns = torch.as_tensor(batch["returns"], dtype=torch.float32, device=self.device)
         adv = torch.as_tensor(batch["advantages"], dtype=torch.float32, device=self.device)
+        masks = torch.as_tensor(batch["action_masks"], dtype=torch.bool, device=self.device) if "action_masks" in batch else None
         adv = (adv - adv.mean()) / (adv.std() + 1e-8)
 
         n = frames.shape[0]
         mb = min(self.minibatch_size, n)
-        pg_losses, vf_losses, ents, kls = [], [], [], []
+        pg_losses, vf_losses, ents, kls, gnorms = [], [], [], [], []
 
         for _ in range(self.epochs):
             perm = torch.randperm(n, device=self.device)
             for start in range(0, n, mb):
                 idx = perm[start : start + mb]
-                logits, values, _ = self.policy(frames[idx], states[idx])
+                am = masks[idx] if masks is not None else None
+                logits, values, _ = self.policy(frames[idx], states[idx], action_mask=am)
                 dist = Categorical(logits=logits)
                 new_logp = dist.log_prob(actions[idx])
                 entropy = dist.entropy().mean()
@@ -86,17 +88,25 @@ class PPOTrainer:
 
                 self.optimizer.zero_grad()
                 loss.backward()
-                nn.utils.clip_grad_norm_(self.policy.parameters(), self.max_grad_norm)
+                gn = nn.utils.clip_grad_norm_(self.policy.parameters(), self.max_grad_norm)
                 self.optimizer.step()
 
                 pg_losses.append(float(pg_loss.item()))
                 vf_losses.append(float(vf_loss.item()))
                 ents.append(float(entropy.item()))
                 kls.append(float(approx_kl))
+                gnorms.append(float(gn.item() if hasattr(gn, "item") else gn))
+
+        with torch.no_grad():
+            _, all_v, _ = self.policy(frames, states)
+            var_y = torch.var(returns)
+            ev = float((1.0 - torch.var(returns - all_v) / (var_y + 1e-8)).item()) if var_y > 1e-8 else 0.0
 
         return {
             "pg_loss": float(np.mean(pg_losses)),
             "vf_loss": float(np.mean(vf_losses)),
             "entropy": float(np.mean(ents)),
-            "approx_kl": float(np.mean(kls)),
+            "kl": float(np.mean(kls)),
+            "grad_norm": float(np.mean(gnorms)),
+            "explained_var": ev,
         }

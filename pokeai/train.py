@@ -14,6 +14,7 @@ from .policy import (
     DEFAULT_SENSOR_TOGGLES,
     FRAME_CHANNELS,
     FireRedPolicy,
+    compute_valid_action_mask,
     type_effectiveness,
 )
 from .ppo import PPOTrainer, compute_gae
@@ -354,7 +355,9 @@ def main():
             buf_r = np.zeros((T, N), dtype=np.float32)
             buf_d = np.zeros((T, N), dtype=np.float32)
             buf_v = np.zeros((T, N), dtype=np.float32)
+            buf_m = np.ones((T, N, 9), dtype=np.bool_)
 
+            use_iam = bool(dash.env_vars.get("use_action_masking", True))
             for t in range(T):
                 buf_f[t] = frames
                 buf_s[t] = states
@@ -363,6 +366,9 @@ def main():
                 ah_batch = torch.as_tensor(np.stack([_e.action_hist_vec(dash.action_hist_k) for _e in vec.envs], axis=0), dtype=torch.float32, device=device)
                 r5_batch = torch.as_tensor(np.stack([_e.rad5_xy_vec() for _e in vec.envs], axis=0), dtype=torch.float32, device=device)
                 mv_batch = torch.as_tensor(np.stack([_e.ai_mem for _e in vec.envs], axis=0), dtype=torch.float32, device=device)
+                am_np = np.stack([compute_valid_action_mask(_e.last_obs or {}, use_iam) for _e in vec.envs], axis=0)
+                buf_m[t] = am_np
+                am_t = torch.as_tensor(am_np, dtype=torch.bool, device=device)
                 with policy_lock:
                     policy.thought_cycles = dash.thought_cycles
                     policy.trace_k = dash.trace_k
@@ -370,7 +376,7 @@ def main():
                     policy.mem_k = dash.mem_k
                     policy.use_transformer = bool(dash.env_vars.get("use_transformer", True))
                     policy.attn_strength = float(dash.env_vars.get("attn_strength", 1.0))
-                    act, lp, val, _ = policy.act(ft, st, act_hist=ah_batch, rad5_xy=r5_batch, mem_vec=mv_batch)
+                    act, lp, val, _ = policy.act(ft, st, act_hist=ah_batch, rad5_xy=r5_batch, mem_vec=mv_batch, action_mask=am_t)
                     new_mems = policy.last_mem_write.cpu().numpy()
                 for _idx, _e in enumerate(vec.envs):
                     _e.ai_mem = new_mems[_idx]
@@ -431,6 +437,7 @@ def main():
                 "log_probs": buf_lp.reshape(-1),
                 "advantages": adv.reshape(-1),
                 "returns": ret.reshape(-1),
+                "action_masks": buf_m.reshape(-1, 9),
             }
             with policy_lock:
                 stats = trainer.update(batch)
@@ -470,6 +477,8 @@ def main():
             all_npcs, all_seen, all_caught = set(), set(), set()
             for e in vec.envs:
                 for (mg, mn, _x, _y) in e.tracker.global_tile_visits:
+                    if (mg, mn) == (0, 0):
+                        continue
                     lbl = map_label(mg, mn)
                     discovered[lbl] = discovered.get(lbl, 0) + 1
                 all_npcs.update(e.tracker.global_talked_tiles.keys())

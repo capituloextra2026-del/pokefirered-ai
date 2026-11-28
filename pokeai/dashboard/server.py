@@ -34,6 +34,7 @@ class DashboardState:
         self.mem_k = 32
         self.env_vars: Dict[str, Any] = {
             "use_transformer": True,
+            "use_action_masking": True,
             "attn_strength": 1.0,
             "frameskip": 24,
             "lr": 0.0003,
@@ -191,6 +192,8 @@ def start_dashboard_server(state: DashboardState, host: str = "127.0.0.1", port:
                         ev = cmd["env_vars"]
                         if "use_transformer" in ev:
                             state.env_vars["use_transformer"] = bool(ev["use_transformer"])
+                        if "use_action_masking" in ev:
+                            state.env_vars["use_action_masking"] = bool(ev["use_action_masking"])
                         for fk, lo, hi in (("attn_strength", 0.0, 4.0), ("lr", 1e-6, 1e-2), ("ent_coef", 0.0, 0.5), ("gamma", 0.5, 0.9999), ("clip_eps", 0.02, 0.5)):
                             if fk in ev:
                                 try:

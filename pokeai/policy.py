@@ -72,6 +72,21 @@ def _norm_eff(mult: float) -> float:
     return 1.0
 
 
+def compute_valid_action_mask(obs: dict, use_masking: bool = True) -> np.ndarray:
+    """Módulo 1 (IAM Contextual): mascara apenas direções bloqueadas por parede quando livre no overworld."""
+    mask = np.ones(NUM_ACTIONS, dtype=np.bool_)
+    if not use_masking:
+        return mask
+    if obs.get("player_free") and not obs.get("in_battle") and not obs.get("dialog_active") and not obs.get("menu_open"):
+        adj = obs.get("adj_tiles", [0, 0, 0, 0])
+        for d in range(4):
+            if adj[d] == 1:  # Parede/Colisão
+                mask[4 + d] = False
+        if not mask[4:8].any():
+            mask[4:8] = True
+    return mask
+
+
 def encode_state_vector(obs: dict, ctx: Optional[dict] = None) -> np.ndarray:
     v = np.zeros(STATE_DIM, dtype=np.float32)
     # --- Bloco base [0..47] (100% compatível com checkpoints anteriores) ---
@@ -563,6 +578,7 @@ class FireRedPolicy(nn.Module):
         act_hist: Optional[torch.Tensor] = None,
         rad5_xy: Optional[torch.Tensor] = None,
         mem_vec: Optional[torch.Tensor] = None,
+        action_mask: Optional[torch.Tensor] = None,
     ) -> Tuple[torch.Tensor, torch.Tensor, Dict]:
         if not self._use_local_grid_ch and frames.shape[1] >= 5:
             frames = frames.clone()
@@ -644,6 +660,8 @@ class FireRedPolicy(nn.Module):
                     mlp_acts.append(_pool_1d(h[0], vis_n))
         all_h = torch.cat(feats, dim=-1)
         logits = self.actor(all_h)
+        if action_mask is not None:
+            logits = logits.masked_fill(~action_mask.bool().to(logits.device), -1e9)
         value = self.critic(all_h).squeeze(-1)
         mem_out = torch.sigmoid(self.mem_write_head(all_h))
         self.last_mem_write = mem_out.detach()
@@ -712,8 +730,11 @@ class FireRedPolicy(nn.Module):
         act_hist: Optional[torch.Tensor] = None,
         rad5_xy: Optional[torch.Tensor] = None,
         mem_vec: Optional[torch.Tensor] = None,
+        action_mask: Optional[torch.Tensor] = None,
     ):
-        logits, value, acts = self.forward(frames, state, capture=capture, act_hist=act_hist, rad5_xy=rad5_xy, mem_vec=mem_vec)
+        logits, value, acts = self.forward(
+            frames, state, capture=capture, act_hist=act_hist, rad5_xy=rad5_xy, mem_vec=mem_vec, action_mask=action_mask
+        )
         dist = Categorical(logits=logits)
         action = torch.argmax(logits, dim=-1) if deterministic else dist.sample()
         log_prob = dist.log_prob(action)

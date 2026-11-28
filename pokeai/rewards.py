@@ -353,7 +353,7 @@ class RewardTracker:
             parts["explore"] += (w["tile_new"] + (w["tile_global"] / (g_cnt ** 0.5))) * area_mult
         elif pos != self.last_pos and not obs["in_battle"] and not obs["dialog_active"]:
             parts["explore"] += w["tile_revisit"]
-        if cur_map not in self.visited_maps:
+        if cur_map != (0, 0) and cur_map not in self.visited_maps:
             self.visited_maps.add(cur_map)
             gm_cnt = self.global_map_visits.get(cur_map, 0) + 1
             self.global_map_visits[cur_map] = gm_cnt
