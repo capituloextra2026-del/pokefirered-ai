@@ -421,7 +421,11 @@ def main():
                 buf_lp[t] = lp.cpu().numpy()
                 buf_v[t] = val.cpu().numpy()
 
-                want_ids = dash.watched_envs if (t % 4 == 0 and dash.watched_envs) else None
+                want_ids = None
+                if t % 4 == 0:
+                    with dash.lock:
+                        if dash.watched_envs:
+                            want_ids = list(dash.watched_envs)
                 prev_xy = [((_e.last_obs or {}).get("x", 0), (_e.last_obs or {}).get("y", 0)) for _e in vec.envs]
                 frames, states, rew, done, infos = vec.step(act_np, rgb_ids=want_ids)
                 if bool(dash.env_vars.get("use_go_explore", True)):
