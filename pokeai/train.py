@@ -350,7 +350,12 @@ def main():
                 buf_lp[t] = lp.cpu().numpy()
                 buf_v[t] = val.cpu().numpy()
 
-                frames, states, rew, done, infos = vec.step(act_np)
+                want_ids = dash.watched_envs if (t % 4 == 0 and dash.watched_envs) else None
+                frames, states, rew, done, infos = vec.step(act_np, rgb_ids=want_ids)
+                if want_ids:
+                    for eid in want_ids:
+                        if 0 <= eid < len(infos) and infos[eid].get("rgb") is not None:
+                            dash.update_extra_frame(eid, infos[eid]["rgb"])
                 ppn = float(dash.reward_weights.get("pts_per_neuron", 0.00001))
                 lmult = float(dash.reward_weights.get("layer_depth_mult", 0.25))
                 if ppn != 0.0:

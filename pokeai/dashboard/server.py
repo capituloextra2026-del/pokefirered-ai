@@ -31,6 +31,8 @@ class DashboardState:
         self.thought_cycles = 2
         self.trace_k = 20
         self.action_hist_k = 16
+        self.watched_envs = set()
+        self.extra_frames: Dict[str, str] = {}
         self.reward_weights: Dict[str, float] = {}
         self.sensor_toggles: Dict[str, bool] = dict(DEFAULT_SENSOR_TOGGLES)
         self.frame_b64 = ""
@@ -68,6 +70,14 @@ class DashboardState:
         with self.lock:
             self.frame_b64 = b64
 
+    def update_extra_frame(self, env_id: int, rgb_arr) -> None:
+        im = Image.fromarray(rgb_arr, mode="RGB")
+        buf = io.BytesIO()
+        im.save(buf, format="PNG", compress_level=1)
+        b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+        with self.lock:
+            self.extra_frames[str(env_id)] = b64
+
     def update_payload(self, **kwargs) -> None:
         with self.lock:
             self.payload.update(kwargs)
@@ -83,6 +93,8 @@ class DashboardState:
         with self.lock:
             d = dict(self.payload)
             d["frame_b64"] = self.frame_b64
+            d["watched_envs"] = sorted(self.watched_envs)
+            d["extra_frames"] = {k: v for k, v in self.extra_frames.items() if int(k) in self.watched_envs}
         return json.dumps(d, ensure_ascii=False)
 
 
@@ -160,6 +172,14 @@ def start_dashboard_server(state: DashboardState, host: str = "127.0.0.1", port:
                     if "action_hist_k" in cmd:
                         state.action_hist_k = max(0, min(256, int(cmd["action_hist_k"])))
                         cfg_changed = True
+                    if "watch_env" in cmd:
+                        we = cmd["watch_env"]
+                        eid = int(we.get("id", 0))
+                        if we.get("on", True):
+                            state.watched_envs.add(eid)
+                        else:
+                            state.watched_envs.discard(eid)
+                            state.extra_frames.pop(str(eid), None)
                     if "reward_weights" in cmd and isinstance(cmd["reward_weights"], dict):
                         for k, v in cmd["reward_weights"].items():
                             try:

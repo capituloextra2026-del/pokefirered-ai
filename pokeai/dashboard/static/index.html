@@ -102,9 +102,21 @@
   </div>
 
   <div class="grid3">
-    <div class="card">
-      <h2><span>Melhor Agente (Ao Vivo)</span><span class="pill" id="act-pill">NADA</span></h2>
-      <div style="position:relative;width:100%">
+    <div class="card" id="main-screen-card">
+      <h2>
+        <span>Melhor Agente</span>
+        <span style="display:flex;align-items:center;gap:4px">
+          <input type="range" min="240" max="680" value="340" title="Ajustar tamanho da tela" oninput="setMainScreenSize(this.value)" style="width:62px;accent-color:var(--cyan)" />
+          <button onclick="openFullscreen('main-screen-wrap')" title="Tela Cheia" style="padding:2px 6px;font-size:11px">⛶</button>
+          <select id="sel-add-env" style="background:#080e1c;color:var(--fg);border:1px solid #334155;border-radius:4px;padding:2px 4px;font-size:11px">
+            <option value="0">Env #0</option><option value="1">Env #1</option><option value="2">Env #2</option>
+            <option value="3">Env #3</option><option value="4">Env #4</option><option value="5">Env #5</option>
+          </select>
+          <button class="primary" onclick="addWatchEnv()" title="Adicionar tela de outra simulação" style="padding:2px 6px;font-size:11px">+Tela</button>
+          <span class="pill" id="act-pill">NADA</span>
+        </span>
+      </h2>
+      <div id="main-screen-wrap" style="position:relative;width:100%;max-width:100%;background:#000;border-radius:8px">
         <img id="screen" alt="Tela do jogo ao vivo" />
         <canvas id="screen-overlay" width="240" height="160" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;border-radius:8px"></canvas>
       </div>
@@ -156,6 +168,11 @@
       <h2 style="margin-top:10px"><span>Lugares Descobertos</span><span id="g-npcs" style="color:var(--ok)">0 NPCs</span></h2>
       <div id="g-maps" style="font-family:Consolas,monospace;font-size:11.5px;color:var(--cyan)">—</div>
     </div>
+  </div>
+
+  <div id="extra-screens-wrap" class="card" style="display:none;margin-bottom:12px">
+    <h2><span>Telas Extras das Simulações (Tamanho Individual + Tela Cheia)</span><span style="color:var(--muted);font-size:11px">Arraste o controle para redimensionar cada tela</span></h2>
+    <div id="extra-screens" style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start"></div>
   </div>
 
   <div class="grid2">
@@ -236,6 +253,70 @@ function prepCanvas(id) {
   return { ctx, w, h };
 }
 
+function setMainScreenSize(px) {
+  const g3 = document.querySelector(".grid3");
+  if (g3 && window.innerWidth > 1180) g3.style.gridTemplateColumns = `${px}px 1fr 325px`;
+}
+function openFullscreen(elId) {
+  const el = document.getElementById(elId);
+  if (!el) return;
+  if (document.fullscreenElement) document.exitFullscreen();
+  else if (el.requestFullscreen) el.requestFullscreen();
+}
+function addWatchEnv() {
+  const sel = document.getElementById("sel-add-env");
+  if (!sel) return;
+  sendCtrl({ watch_env: { id: parseInt(sel.value, 10), on: true } });
+}
+function removeWatchEnv(id) {
+  sendCtrl({ watch_env: { id: id, on: false } });
+}
+function renderExtraScreens(d) {
+  const watched = d.watched_envs || [];
+  const wrap = document.getElementById("extra-screens-wrap");
+  const box = document.getElementById("extra-screens");
+  if (!wrap || !box) return;
+  // Atualiza opções do seletor conforme num_envs atual
+  const sel = document.getElementById("sel-add-env");
+  const ne = d.num_envs || 6;
+  if (sel && sel.options.length !== ne) {
+    sel.innerHTML = Array.from({length: ne}, (_, i) => `<option value="${i}">Env #${i}</option>`).join("");
+  }
+  if (!watched.length) { wrap.style.display = "none"; box.innerHTML = ""; return; }
+  wrap.style.display = "block";
+  const ef = d.extra_frames || {};
+  const rkMap = {};
+  (d.ranking || []).forEach(r => { rkMap[r.id] = r; });
+  watched.forEach(id => {
+    let card = document.getElementById("xcard-" + id);
+    if (!card) {
+      card = document.createElement("div");
+      card.id = "xcard-" + id;
+      card.style.cssText = "width:280px;background:#080e1c;border:1px solid #263554;border-radius:8px;padding:8px";
+      card.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:4px;margin-bottom:6px;font-family:Consolas,monospace;font-size:11px">
+          <strong style="color:${ENV_COLORS[id % ENV_COLORS.length]}">Sim #${id}</strong>
+          <span id="xinfo-${id}" style="color:var(--muted)">—</span>
+          <span style="display:flex;align-items:center;gap:3px">
+            <input type="range" min="180" max="680" value="280" oninput="document.getElementById('xcard-${id}').style.width=this.value+'px'" style="width:55px;accent-color:var(--cyan)" />
+            <button onclick="openFullscreen('ximg-${id}')" style="padding:1px 5px;font-size:10px" title="Tela Cheia">⛶</button>
+            <button onclick="removeWatchEnv(${id})" style="padding:1px 5px;font-size:10px" title="Fechar">✕</button>
+          </span>
+        </div>
+        <img id="ximg-${id}" style="width:100%;aspect-ratio:3/2;image-rendering:pixelated;background:#000;border-radius:6px;display:block" />`;
+      box.appendChild(card);
+    }
+    const img = document.getElementById("ximg-" + id);
+    if (img && ef[String(id)]) img.src = "data:image/png;base64," + ef[String(id)];
+    const info = document.getElementById("xinfo-" + id);
+    const r = rkMap[id];
+    if (info && r) info.textContent = `${r.map} | ${r.ret.toFixed(1)}`;
+  });
+  Array.from(box.children).forEach(ch => {
+    const cid = parseInt(ch.id.replace("xcard-", ""), 10);
+    if (!watched.includes(cid)) ch.remove();
+  });
+}
 function sendCtrl(obj) {
   fetch("/api/control", { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify(obj) })
     .then(r => { if (r.ok && (obj.reward_weights || obj.sensor_toggles || obj.max_steps || obj.num_envs || obj.save)) flashSaved(); });
@@ -611,6 +692,7 @@ function render(d) {
   document.getElementById("st-ep").textContent = (d.ep_return || 0).toFixed(2);
   document.getElementById("st-val").textContent = ((d.activations && d.activations.value) || 0).toFixed(3);
   if (d.frame_b64) document.getElementById("screen").src = "data:image/png;base64," + d.frame_b64;
+  renderExtraScreens(d);
 
   const g = d.game || {};
   const cm = g.map_conn_mask || 0;

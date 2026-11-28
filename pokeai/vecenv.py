@@ -58,11 +58,13 @@ class VecFireRedEnv:
         infos = [r[2] for r in res]
         return frames, states, infos
 
-    def step(self, actions: np.ndarray):
+    def step(self, actions: np.ndarray, rgb_ids=None):
+        rgb_set = set(rgb_ids) if rgb_ids else set()
+
         def _one(args):
-            env, act = args
+            idx, env, act = args
             try:
-                f, s, r, d, info = env.step(int(act))
+                f, s, r, d, info = env.step(int(act), want_rgb=(idx in rgb_set))
             except (EOFError, BrokenPipeError, OSError):
                 env._start_proc()
                 f, s, obs = env.reset()
@@ -75,7 +77,7 @@ class VecFireRedEnv:
                 info["episode_end_goal"] = final_goal
             return f, s, r, d, info
 
-        res = list(self.pool.map(_one, zip(self.envs, actions)))
+        res = list(self.pool.map(_one, [(i, e, a) for i, (e, a) in enumerate(zip(self.envs, actions))]))
         frames = np.stack([r[0] for r in res], axis=0)
         states = np.stack([r[1] for r in res], axis=0)
         rewards = np.array([r[2] for r in res], dtype=np.float32)
