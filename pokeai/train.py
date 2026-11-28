@@ -216,12 +216,24 @@ def main():
             ranking.sort(key=lambda r: r["ret"], reverse=True)
             best_env = ranking[0]["id"] if ranking else 0
 
+            # Agrega todos os lugares/mapas e NPCs/diálogos únicos descobertos pelos agentes
+            discovered = {}
+            all_npcs = set()
+            for e in vec.envs:
+                for (mg, mn, _x, _y) in e.tracker.global_tile_visits:
+                    lbl = map_label(mg, mn)
+                    discovered[lbl] = discovered.get(lbl, 0) + 1
+                all_npcs.update(e.tracker.global_talked_tiles.keys())
+            discovered_list = [{"map": k, "tiles": v} for k, v in sorted(discovered.items(), key=lambda kv: -kv[1])]
+
             dash.update_payload(
                 total_steps=total_steps,
                 sps=sps,
                 elapsed_s=elapsed,
                 best_env=best_env,
                 ranking=ranking,
+                discovered_maps=discovered_list,
+                npcs_talked=len(all_npcs),
                 history={"steps": hist_steps[-80:], "mean_return": hist_ret[-80:], "pg_loss": hist_pg[-80:], "entropy": hist_ent[-80:]},
             )
             with open(metrics_path, "a", encoding="utf-8") as mf:

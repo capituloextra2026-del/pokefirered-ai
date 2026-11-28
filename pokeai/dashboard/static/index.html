@@ -86,6 +86,8 @@
       <div id="g-party" style="color:var(--muted)">Nenhum Pokémon ainda</div>
       <h2 style="margin-top:10px"><span>Recompensa por Parte</span></h2>
       <div id="g-parts" style="font-family:Consolas,monospace;font-size:11px;color:var(--muted)">—</div>
+      <h2 style="margin-top:10px"><span>Lugares / Mapas Descobertos</span><span id="g-npcs" style="color:var(--ok)">0 NPCs</span></h2>
+      <div id="g-maps" style="font-family:Consolas,monospace;font-size:11px;color:var(--cyan)">—</div>
     </div>
   </div>
 
@@ -228,6 +230,11 @@ function render(d) {
     : "Nenhum Pokémon ainda";
   const rp = d.reward_parts || {};
   document.getElementById("g-parts").textContent = Object.entries(rp).map(([k,v]) => `${k}:${Number(v).toFixed(2)}`).join(" | ") || "—";
+  const dm = d.discovered_maps || [];
+  document.getElementById("g-npcs").textContent = `${d.npcs_talked ?? 0} NPCs falados`;
+  document.getElementById("g-maps").innerHTML = dm.length
+    ? dm.map(m => `<div class="row"><span>${m.map}</span><strong>${m.tiles} tiles</strong></div>`).join("")
+    : "—";
 
   const probs = (d.activations && d.activations.probs) || [];
   document.getElementById("prob-bars").innerHTML = probs.map((p, i) =>

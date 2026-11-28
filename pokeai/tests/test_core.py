@@ -33,7 +33,7 @@ def test_rewards_stage1_milestones_and_anti_exploit():
 
     # Diálogo pontua 1x no mesmo tile
     _, pd1, _ = tr.compute(_fake_obs(*MAP_BEDROOM_2F, 5, 3, dialog=1))
-    assert pd1["dialog"] == 0.40
+    assert pd1["dialog"] >= 1.49
     tr.compute(_fake_obs(*MAP_BEDROOM_2F, 5, 3, dialog=0))
     _, pd2, _ = tr.compute(_fake_obs(*MAP_BEDROOM_2F, 5, 3, dialog=1))
     assert pd2["dialog"] == 0.0

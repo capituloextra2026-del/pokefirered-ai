@@ -112,6 +112,8 @@ class RewardTracker:
     visited_tiles: Set[Tuple[int, int, int, int]] = field(default_factory=set)
     visited_maps: Set[Tuple[int, int]] = field(default_factory=set)
     global_tile_visits: Dict[Tuple[int, int, int, int], int] = field(default_factory=dict)
+    global_map_visits: Dict[Tuple[int, int], int] = field(default_factory=dict)
+    global_talked_tiles: Dict[Tuple[int, int, int, int], int] = field(default_factory=dict)
     talked_tiles: Set[Tuple[int, int, int, int]] = field(default_factory=set)
     triggered_milestones: Set[str] = field(default_factory=set)
     best_dist_by_map: Dict[Tuple[int, int], int] = field(default_factory=dict)
@@ -187,7 +189,10 @@ class RewardTracker:
             parts["explore"] -= 0.015
         if cur_map not in self.visited_maps:
             self.visited_maps.add(cur_map)
-            parts["explore"] += 2.0
+            gm_cnt = self.global_map_visits.get(cur_map, 0) + 1
+            self.global_map_visits[cur_map] = gm_cnt
+            # Novo lugar no episódio (+2.5) + descoberta global decrescente (+6.0 / sqrt(visitas))
+            parts["explore"] += 2.5 + (6.0 / (gm_cnt ** 0.5))
 
         # 2. Waypoint shaping (high-water mark: só pontua ao bater recorde de proximidade)
         wp = MAP_WAYPOINTS.get(cur_map)
@@ -202,10 +207,12 @@ class RewardTracker:
                 parts["waypoint"] += 0.35 * (prev_best - dist)
                 self.best_dist_by_map[cur_map] = dist
 
-        # 3. Interação produtiva com NPCs/objetos (1x por posição)
+        # 3. Interação produtiva com NPCs/objetos (1x por posição no episódio + descoberta global)
         if obs["dialog_active"] and not self.last_dialog and pos not in self.talked_tiles:
             self.talked_tiles.add(pos)
-            parts["dialog"] += 0.40
+            gt_cnt = self.global_talked_tiles.get(pos, 0) + 1
+            self.global_talked_tiles[pos] = gt_cnt
+            parts["dialog"] += 0.50 + (1.0 / (gt_cnt ** 0.5))
         self.last_dialog = obs["dialog_active"]
 
         # 4. Anti-travamento e anti-oscilação A-B-A-B
