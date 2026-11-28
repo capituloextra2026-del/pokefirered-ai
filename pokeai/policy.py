@@ -9,7 +9,7 @@ ACTION_NAMES = ["NADA", "A", "B", "START", "↑", "↓", "←", "→", "SELECT"]
 ACTION_KEYS = [0x000, 0x001, 0x002, 0x008, 0x040, 0x080, 0x020, 0x010, 0x004]
 NUM_ACTIONS = len(ACTION_KEYS)
 FRAME_CHANNELS = 5
-STATE_DIM = 128
+STATE_DIM = 132
 
 # Grupos modulares de sensores (ligar/desligar ao vivo no Dashboard sem perder pesos)
 SENSOR_SLICES: Dict[str, Tuple[int, int]] = {
@@ -17,8 +17,8 @@ SENSOR_SLICES: Dict[str, Tuple[int, int]] = {
     "entities_vec":   (56, 66),   # vetores (dx, dy) p/ porta/NPC/item + fronteira N/S/W/E
     "battle_tactics": (66, 96),   # golpes, PP, poder, tipos, efetividade Gen 3, cursores
     "bag_pokedex":    (96, 108),  # Pokébolas, Poções, HMs, itens-chave, Pokédex
-    "story_flags":    (108, 124), # flags de história bits 8..23
-    "temporal_mem":   (124, 128), # última ação, passos travado, passos sem recompensa, progresso ep
+    "story_flags":    (108, 124), # flags de história bits 8..22 + menu_open
+    "temporal_mem":   (124, 132), # última ação, travado, tempo s/ ponto, progresso ep + próximo objetivo
 }
 
 DEFAULT_SENSOR_TOGGLES: Dict[str, bool] = {k: True for k in SENSOR_SLICES}
@@ -196,12 +196,20 @@ def encode_state_vector(obs: dict, ctx: Optional[dict] = None) -> np.ndarray:
         v[108 + i] = 1.0 if (fb & (1 << (8 + i))) else 0.0
     v[123] = float(obs.get("menu_open", 1 if (not obs["in_battle"] and not obs["dialog_active"] and not obs["player_free"]) else 0))
 
-    # --- 6. temporal_mem [124..127] ---
+    # --- 6. temporal_mem + próximo objetivo [124..131] ---
     if ctx:
         v[124] = float(ctx.get("last_action", 0)) / max(1, NUM_ACTIONS - 1)
         v[125] = min(float(ctx.get("stuck_steps", 0)) / 30.0, 1.0)
         v[126] = min(float(ctx.get("steps_since_reward", 0)) / 60.0, 1.0)
         v[127] = min(float(ctx.get("ep_progress", 0.0)), 1.0)
+        wp = ctx.get("waypoint")
+        if wp is not None:
+            dx_w = wp[0] - px
+            dy_w = wp[1] - py
+            v[128] = 1.0
+            v[129] = max(-1.0, min(1.0, dx_w / 32.0))
+            v[130] = max(-1.0, min(1.0, dy_w / 32.0))
+            v[131] = min((abs(dx_w) + abs(dy_w)) / 64.0, 1.0)
     return v
 
 
@@ -592,11 +600,11 @@ class FireRedPolicy(nn.Module):
             st24 = [
                 float(s0[0]), float(s0[1]), float(s0[2]), float(s0[3]), float(s0[4]),
                 float(s0[5]), float(s0[6]), float(s0[7]), float(s0[123]), float(s0[8]),
-                float(s0[9]), float(s0[10]), float(s0[22]), float(s0[34]),
-                float(s0[44:48].mean()), float(s0[50:54].mean()), float(s0[55]),
-                float(s0[56:58].abs().mean()), float(s0[58:60].abs().mean()),
+                float(s0[44]), float(s0[45]), float(s0[46]), float(s0[47]),
+                float(s0[129]), float(s0[130]), float(s0[131]),
+                float(s0[55]), float(s0[56:58].abs().mean()), float(s0[58:60].abs().mean()),
                 float(s0[62:66].mean()), float(max(s0[82], s0[86], s0[90], s0[94])),
-                float(s0[96:99].mean()), float(s0[99]), float(s0[125]),
+                float(s0[96:99].mean()), float(s0[125]),
             ]
             st12 = [round(x, 3) for x in st24]
             vis_c = max(6, min(28, self.cnn_dim // 10))

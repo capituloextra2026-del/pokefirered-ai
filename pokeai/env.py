@@ -335,12 +335,17 @@ class FireRedEnv:
         return obs, rgb
 
     def _build_ctx(self, obs: dict) -> dict:
+        mg, mn = obs["map_group"], obs["map_num"]
+        wp = MAP_WAYPOINTS.get((mg, mn))
+        if self.stage == 2 and (mg, mn) == MAP_PALLET:
+            wp = (16, 13)
         return {
             "last_action": self.last_action,
             "stuck_steps": self.stuck_steps,
             "steps_since_reward": self.steps_since_reward,
             "ep_progress": self.step_count / max(1.0, float(self.max_steps)),
             "quad_unexplored": _quad_unexplored(obs, self.tracker.visited_tiles),
+            "waypoint": wp,
         }
 
     def reset(self) -> Tuple[np.ndarray, np.ndarray, dict]:
