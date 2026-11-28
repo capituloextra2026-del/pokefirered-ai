@@ -117,7 +117,9 @@ def start_dashboard_server(state: DashboardState, host: str = "127.0.0.1", port:
                         state.save_requested = True
                     if "resize_layer" in cmd:
                         rl = cmd["resize_layer"]
-                        state.resize_queue.append((str(rl.get("layer", "")), int(rl.get("delta", 0))))
+                        state.resize_queue.append(("resize", str(rl.get("layer", "")), int(rl.get("delta", 0))))
+                    if "depth_delta" in cmd:
+                        state.resize_queue.append(("depth", "", int(cmd["depth_delta"])))
                     if "pin_env" in cmd:
                         state.follow_best = False
                         state.pinned_env = int(cmd["pin_env"])

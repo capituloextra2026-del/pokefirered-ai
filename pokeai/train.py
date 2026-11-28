@@ -129,25 +129,25 @@ def main():
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     dev_label = f"CUDA ({torch.cuda.get_device_name(0)})" if device.type == "cuda" else "CPU"
     autosave_path = os.path.join(proj_root, "checkpoints", f"latest_stage{args.stage}.pt")
-    cnn_init, h1_init, h2_init, total_steps, prior_elapsed = 128, 256, 128, 0, 0.0
+    cnn_init, mlp_dims_init, total_steps, prior_elapsed = 128, [256, 128], 0, 0.0
     saved_blob = None
     if os.path.isfile(autosave_path):
         try:
             saved_blob = torch.load(autosave_path, map_location="cpu", weights_only=False)
             cnn_init = int(saved_blob.get("cnn", 128))
-            h1_init = int(saved_blob.get("h1", 256))
-            h2_init = int(saved_blob.get("h2", 128))
+            mlp_dims_init = list(saved_blob.get("mlp_dims", [256, 128]))
             total_steps = int(saved_blob.get("total_steps", 0))
             prior_elapsed = float(saved_blob.get("elapsed_s", 0.0))
         except Exception:
             saved_blob = None
-    policy = FireRedPolicy(cnn_dim=cnn_init, h1=h1_init, h2=h2_init)
+    policy = FireRedPolicy(cnn_dim=cnn_init, mlp_dims=mlp_dims_init)
     if saved_blob is not None:
         try:
             policy.load_state_dict(saved_blob["state_dict"])
-            print(f"[pokeai] Pesos retomados de {autosave_path} (MLP1={h1_init}, MLP2={h2_init}, steps={total_steps})")
+            print(f"[pokeai] Pesos retomados de {autosave_path} (CNN={cnn_init}, MLPs={mlp_dims_init}, steps={total_steps})")
         except Exception:
             total_steps = 0
+            prior_elapsed = 0.0
     trainer = PPOTrainer(policy, device=device)
 
     dash = DashboardState()
@@ -282,15 +282,21 @@ def main():
 
             # Auto-save atômico dos pesos a cada simulação/atualização PPO
             tmp_pt = autosave_path + ".tmp"
-            torch.save({"state_dict": policy.state_dict(), "cnn": policy.cnn_dim, "h1": policy.h1_dim, "h2": policy.h2_dim, "total_steps": total_steps, "elapsed_s": round(total_elapsed, 1)}, tmp_pt)
+            torch.save({"state_dict": policy.state_dict(), "cnn": policy.cnn_dim, "mlp_dims": list(policy.mlp_dims), "total_steps": total_steps, "elapsed_s": round(total_elapsed, 1)}, tmp_pt)
             os.replace(tmp_pt, autosave_path)
 
             if dash.resize_queue:
                 with dash.lock:
                     reqs = list(dash.resize_queue)
                     dash.resize_queue.clear()
-                for lyr, dlt in reqs:
-                    policy.resize_hidden(lyr, dlt)
+                for kind, lyr, dlt in reqs:
+                    if kind == "resize":
+                        policy.resize_hidden(lyr, dlt)
+                    elif kind == "depth":
+                        if dlt > 0:
+                            policy.add_layer()
+                        elif dlt < 0:
+                            policy.remove_layer()
                 trainer.optimizer = torch.optim.Adam(policy.parameters(), lr=3e-4, eps=1e-5)
             if dash.save_requested:
                 torch.save(policy.state_dict(), os.path.join(run_dir, f"policy_{total_steps}.pt"))
