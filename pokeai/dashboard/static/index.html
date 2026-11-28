@@ -688,6 +688,9 @@ function drawMap(pts, entities, ranking, curMapName) {
     if (e.kind === 3) {
       ctx.fillStyle = "#10b981";
       ctx.fillRect(ox + (e.x - minX) * cell, oy + (e.y - minY) * cell, cell - 2, cell - 2);
+    } else if (e.kind === 4) {
+      ctx.fillStyle = "#ec4899";
+      ctx.fillRect(ox + (e.x - minX) * cell + 1, oy + (e.y - minY) * cell + 1, Math.max(2, cell - 4), Math.max(2, cell - 4));
     } else {
       ctx.fillStyle = e.kind === 2 ? "#a78bfa" : "#f59e0b";
       ctx.beginPath(); ctx.arc(x, y, Math.max(3, cell * 0.34), 0, Math.PI * 2); ctx.fill();
@@ -740,8 +743,8 @@ function render(d) {
   const ents = d.entities || [];
   document.getElementById("g-ents").innerHTML = ents.length
     ? ents.map(e => {
-        const lbl = e.kind === 3 ? "Porta" : e.kind === 2 ? "Item" : "NPC";
-        const col = e.kind === 3 ? "var(--ok)" : e.kind === 2 ? "var(--purple)" : "var(--warn)";
+        const lbl = e.kind === 4 ? "Cutscene" : e.kind === 3 ? "Porta" : e.kind === 2 ? "Item" : "NPC";
+        const col = e.kind === 4 ? "#ec4899" : e.kind === 3 ? "var(--ok)" : e.kind === 2 ? "var(--purple)" : "var(--warn)";
         return `<span class="chip" style="color:${col};border-color:${col}">${lbl}(${e.x},${e.y})</span>`;
       }).join("")
     : "—";
