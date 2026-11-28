@@ -803,11 +803,11 @@ function render(d) {
         <button onclick="sendCtrl({thought_cycles:${Math.min(4, tc + 1)}})">+</button>
       </span>
       <span style="margin-left:6px;color:#38bdf8;display:inline-flex;align-items:center;gap:3px">Trilha:
-        <input id="top-tk" type="number" min="0" max="512" step="1" value="${tk}" style="width:48px;background:#080e1c;color:var(--fg);border:1px solid #334155;border-radius:4px;padding:2px 4px;font-family:Consolas,monospace;font-size:11px" />
+        <input id="top-tk" type="number" min="0" step="1" value="${tk}" style="width:54px;background:#080e1c;color:var(--fg);border:1px solid #334155;border-radius:4px;padding:2px 4px;font-family:Consolas,monospace;font-size:11px" />
         <button onclick="sendCtrl({trace_k:Math.max(0,parseInt(document.getElementById('top-tk').value||0,10))})" style="padding:2px 6px;font-size:11px">OK</button>
       </span>
       <span style="margin-left:6px;color:#c084fc;display:inline-flex;align-items:center;gap:3px">Hist.Ações:
-        <input id="top-ahk" type="number" min="0" max="256" step="1" value="${ahk}" style="width:48px;background:#080e1c;color:var(--fg);border:1px solid #334155;border-radius:4px;padding:2px 4px;font-family:Consolas,monospace;font-size:11px" />
+        <input id="top-ahk" type="number" min="0" step="1" value="${ahk}" style="width:54px;background:#080e1c;color:var(--fg);border:1px solid #334155;border-radius:4px;padding:2px 4px;font-family:Consolas,monospace;font-size:11px" />
         <button onclick="sendCtrl({action_hist_k:Math.max(0,parseInt(document.getElementById('top-ahk').value||0,10))})" style="padding:2px 6px;font-size:11px">OK</button>
       </span>
       <span style="margin-left:6px;color:var(--ok);display:inline-flex;align-items:center;gap:3px">

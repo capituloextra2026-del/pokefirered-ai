@@ -275,7 +275,7 @@ class FireRedEnv:
         self.ep_return = 0.0
         self.last_obs: Optional[dict] = None
         self.last_action = 0
-        self.action_hist: deque = deque(maxlen=256)
+        self.action_hist: deque = deque()
         self.stuck_steps = 0
         self.steps_since_reward = 0
         self._prev_pos = (0, 0, 0, 0)
@@ -401,13 +401,19 @@ class FireRedEnv:
         }
         return frames_arr, state_vec, float(reward), bool(done), info
 
-    def action_hist_vec(self) -> np.ndarray:
-        """Vetor fixo de 256 floats com as últimas ações (mais recente primeiro, normalizado em (0, 1])."""
+    def action_hist_vec(self, k: int = 256) -> np.ndarray:
+        """Vetor de 256 floats com as últimas `k` ações (ilimitado: se k > 256, agrupa em 256 blocos)."""
         v = np.zeros(256, dtype=np.float32)
-        for i, a in enumerate(reversed(self.action_hist)):
-            if i >= 256:
-                break
-            v[i] = (float(a) + 1.0) / float(NUM_ACTIONS)
+        if k <= 0 or not self.action_hist:
+            return v
+        recent = list(self.action_hist)[-k:]
+        recent.reverse()
+        vals = np.array([(float(a) + 1.0) / float(NUM_ACTIONS) for a in recent], dtype=np.float32)
+        if len(vals) <= 256:
+            v[: len(vals)] = vals
+        else:
+            chunks = np.array_split(vals, 256)
+            v[:] = [float(c.mean()) for c in chunks]
         return v
 
     def rad5_xy_vec(self) -> np.ndarray:

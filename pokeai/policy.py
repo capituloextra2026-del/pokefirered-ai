@@ -521,7 +521,7 @@ class FireRedPolicy(nn.Module):
         if not all(self.sensor_toggles.values()):
             state = state * self.state_mask.to(state.device)
         c_base = self.cnn_fc(self.cnn(frames))
-        ahk = max(0, min(256, int(self.action_hist_k)))
+        ahk = max(0, int(self.action_hist_k))
         if act_hist is not None and ahk > 0:
             ah = act_hist.to(frames.device)
             if ahk < 256:
@@ -536,7 +536,7 @@ class FireRedPolicy(nn.Module):
         last_h = None
         feats = [c, state]
         layer_active_counts = []
-        tk = max(0, min(512, int(self.trace_k)))
+        tk = max(0, int(self.trace_k))
         trace_vec = torch.zeros((frames.shape[0], 512), device=frames.device, dtype=torch.float32)
         for cyc in range(cycles):
             if cyc > 0 and last_h is not None:
@@ -564,8 +564,11 @@ class FireRedPolicy(nn.Module):
                 if tk > 0:
                     kk = min(tk, h.shape[1])
                     top_idx = torch.topk(h.detach(), k=kk, dim=-1).indices.float() / max(1.0, float(h.shape[1]))
-                    trace_vec = torch.zeros((h.shape[0], 512), device=h.device, dtype=torch.float32)
-                    trace_vec[:, :kk] = top_idx
+                    if kk <= 512:
+                        trace_vec = torch.zeros((h.shape[0], 512), device=h.device, dtype=torch.float32)
+                        trace_vec[:, :kk] = top_idx
+                    else:
+                        trace_vec = torch.nn.functional.adaptive_avg_pool1d(top_idx.unsqueeze(1), 512).squeeze(1)
                 fired = (h > 0.05).float().sum(dim=-1)
                 if idx >= len(layer_active_counts):
                     layer_active_counts.append(fired)

@@ -61,7 +61,7 @@ def run_showcase_loop(
                     env.tracker.weights.update(dash.reward_weights)
                 ft = torch.as_tensor(frames[None], dtype=torch.float32, device=device)
                 st = torch.as_tensor(state[None], dtype=torch.float32, device=device)
-                ah = torch.as_tensor(env.action_hist_vec()[None], dtype=torch.float32, device=device)
+                ah = torch.as_tensor(env.action_hist_vec(dash.action_hist_k)[None], dtype=torch.float32, device=device)
                 r5 = torch.as_tensor(env.rad5_xy_vec()[None], dtype=torch.float32, device=device)
                 with policy_lock:
                     policy.set_sensor_toggles(dash.sensor_toggles)
@@ -215,8 +215,8 @@ def main():
     dash = DashboardState()
     dash.max_steps = int(saved_blob.get("max_steps", stage_cfg["max_steps"])) if saved_blob else stage_cfg["max_steps"]
     dash.thought_cycles = max(1, min(4, int(saved_blob.get("thought_cycles", 2)))) if saved_blob else 2
-    dash.trace_k = max(0, min(512, int(saved_blob.get("trace_k", 20)))) if saved_blob else 20
-    dash.action_hist_k = max(0, min(256, int(saved_blob.get("action_hist_k", 16)))) if saved_blob else 16
+    dash.trace_k = max(0, int(saved_blob.get("trace_k", 20))) if saved_blob else 20
+    dash.action_hist_k = max(0, int(saved_blob.get("action_hist_k", 16))) if saved_blob else 16
     policy.thought_cycles = dash.thought_cycles
     policy.trace_k = dash.trace_k
     policy.action_hist_k = dash.action_hist_k
@@ -338,7 +338,7 @@ def main():
                 buf_s[t] = states
                 ft = torch.as_tensor(frames, dtype=torch.float32, device=device)
                 st = torch.as_tensor(states, dtype=torch.float32, device=device)
-                ah_batch = torch.as_tensor(np.stack([_e.action_hist_vec() for _e in vec.envs], axis=0), dtype=torch.float32, device=device)
+                ah_batch = torch.as_tensor(np.stack([_e.action_hist_vec(dash.action_hist_k) for _e in vec.envs], axis=0), dtype=torch.float32, device=device)
                 r5_batch = torch.as_tensor(np.stack([_e.rad5_xy_vec() for _e in vec.envs], axis=0), dtype=torch.float32, device=device)
                 with policy_lock:
                     policy.thought_cycles = dash.thought_cycles
