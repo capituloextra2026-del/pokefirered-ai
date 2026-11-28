@@ -157,9 +157,11 @@ def main():
     trainer = PPOTrainer(policy, device=device)
 
     dash = DashboardState()
-    dash.max_steps = stage_cfg["max_steps"]
+    dash.max_steps = int(saved_blob.get("max_steps", stage_cfg["max_steps"])) if saved_blob else stage_cfg["max_steps"]
     dash.reward_weights = dict(DEFAULT_WEIGHTS)
-    dash.update_payload(stage=args.stage, stage_name=stage_cfg["name"], device=dev_label)
+    if saved_blob and isinstance(saved_blob.get("reward_weights"), dict):
+        dash.reward_weights.update(saved_blob["reward_weights"])
+    dash.update_payload(stage=args.stage, stage_name=stage_cfg["name"], device=dev_label, reward_weights=dict(dash.reward_weights))
     srv = start_dashboard_server(dash, port=args.port)
     print(f"[pokeai] Painel web ativo em http://127.0.0.1:{args.port} | device={dev_label}")
 
@@ -287,10 +289,18 @@ def main():
             with open(metrics_path, "a", encoding="utf-8") as mf:
                 mf.write(json.dumps({"steps": total_steps, "sps": round(sps, 1), "mean_return": round(mean_ret, 3), **stats}) + "\n")
 
-            # Auto-save atômico dos pesos a cada simulação/atualização PPO
-            tmp_pt = autosave_path + ".tmp"
-            torch.save({"state_dict": policy.state_dict(), "cnn": policy.cnn_dim, "mlp_dims": list(policy.mlp_dims), "total_steps": total_steps, "elapsed_s": round(total_elapsed, 1)}, tmp_pt)
-            os.replace(tmp_pt, autosave_path)
+            def _save_full(target_path: str) -> None:
+                tmp_pt = target_path + ".tmp"
+                torch.save({
+                    "state_dict": policy.state_dict(),
+                    "cnn": policy.cnn_dim,
+                    "mlp_dims": list(policy.mlp_dims),
+                    "total_steps": total_steps,
+                    "elapsed_s": round(total_elapsed, 1),
+                    "max_steps": dash.max_steps,
+                    "reward_weights": dict(dash.reward_weights),
+                }, tmp_pt)
+                os.replace(tmp_pt, target_path)
 
             if dash.resize_queue:
                 with dash.lock:
@@ -306,8 +316,13 @@ def main():
                             elif dlt < 0:
                                 policy.remove_layer()
                     trainer.optimizer = torch.optim.Adam(policy.parameters(), lr=3e-4, eps=1e-5)
+                _save_full(autosave_path)
+
+            # Auto-save atômico completo (pesos + cronômetro + arquitetura + tempo ep + 29 pesos)
+            _save_full(autosave_path)
+
             if dash.save_requested:
-                torch.save(policy.state_dict(), os.path.join(run_dir, f"policy_{total_steps}.pt"))
+                _save_full(os.path.join(run_dir, f"policy_{total_steps}.pt"))
                 dash.save_requested = False
 
         torch.save(policy.state_dict(), os.path.join(run_dir, "policy_final.pt"))
