@@ -278,6 +278,8 @@ def main():
     T = args.rollout
     recent_returns = []
     hist_steps, hist_ret, hist_pg, hist_ent = [], [], [], []
+    act_neuron_sum = np.zeros(len(ACTION_NAMES), dtype=np.float64)
+    act_neuron_cnt = np.zeros(len(ACTION_NAMES), dtype=np.int64)
 
     try:
         while total_steps < args.total_steps:
@@ -318,6 +320,11 @@ def main():
                     act, lp, val, _ = policy.act(ft, st)
                     ln_batch = policy.last_layer_neurons.cpu().numpy()  # [N, L]
                 act_np = act.cpu().numpy()
+                fired_per_env = ln_batch.sum(axis=1)
+                for _ai, _fn in zip(act_np, fired_per_env):
+                    idx_a = int(_ai) % len(ACTION_NAMES)
+                    act_neuron_sum[idx_a] += float(_fn)
+                    act_neuron_cnt[idx_a] += 1
                 buf_a[t] = act_np
                 buf_lp[t] = lp.cpu().numpy()
                 buf_v[t] = val.cpu().numpy()
@@ -390,12 +397,17 @@ def main():
                 all_caught.update(e.tracker.global_caught_species.keys())
             discovered_list = [{"map": k, "tiles": v} for k, v in sorted(discovered.items(), key=lambda kv: -kv[1])]
 
+            act_neuron_avg = [
+                round(float(act_neuron_sum[i] / act_neuron_cnt[i]), 1) if act_neuron_cnt[i] > 0 else 0.0
+                for i in range(len(ACTION_NAMES))
+            ]
             dash.update_payload(
                 total_steps=total_steps,
                 sps=sps,
                 elapsed_s=total_elapsed,
                 best_env=best_env,
                 ranking=ranking,
+                action_neuron_avg=act_neuron_avg,
                 discovered_maps=discovered_list,
                 npcs_talked=len(all_npcs),
                 species_seen=len(all_seen),

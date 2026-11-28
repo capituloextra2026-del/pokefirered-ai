@@ -666,17 +666,12 @@ function render(d) {
       document.getElementById("nn-controls").innerHTML = cnnHtml + mlpHtml + depthHtml;
     }
   }
-  window._actNeuronHist = window._actNeuronHist || {};
-  if (d.action_name && d.activations && d.activations.neurons_fired !== undefined) {
-    const ah = (window._actNeuronHist[d.action_name] = window._actNeuronHist[d.action_name] || []);
-    ah.push(d.activations.neurons_fired);
-    if (ah.length > 20) ah.shift();
-  }
+  const srvActAvg = d.action_neuron_avg || [];
   document.getElementById("prob-bars").innerHTML = probs.map((p, i) => {
     const an = ACTIONS[i];
-    const ah = window._actNeuronHist[an] || [];
-    const avgN = ah.length ? (ah.reduce((a, b) => a + b, 0) / ah.length).toFixed(0) + "n" : "—";
-    return `<div class="bar-wrap"><span style="width:52px">${an}</span><div class="bar-bg"><div class="bar-fill" style="width:${(p*100).toFixed(1)}%"></div></div><span style="width:94px;text-align:right">${(p*100).toFixed(0)}% <span style="color:var(--ok)">~${avgN}</span></span></div>`;
+    const avgVal = srvActAvg[i] || 0;
+    const avgTxt = avgVal > 0 ? `${avgVal.toFixed(0)} neur.` : "—";
+    return `<div class="bar-wrap"><span style="width:52px">${an}</span><div class="bar-bg"><div class="bar-fill" style="width:${(p*100).toFixed(1)}%"></div></div><span style="width:122px;text-align:right">${(p*100).toFixed(0)}% <span style="color:var(--ok)">| ${avgTxt}</span></span></div>`;
   }).join("");
   if (d.activations && d.activations.neurons_fired !== undefined) {
     document.getElementById("nn-fired").textContent = `${d.activations.neurons_fired} / ${d.activations.neurons_total || 0}`;
