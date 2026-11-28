@@ -611,6 +611,7 @@ def main():
                     "y": o["y"],
                     "tiles": len(e.tracker.visited_tiles),
                     "steps": e.step_count,
+                    "waiting": bool(vec.finished[i]) if i < len(vec.finished) else False,
                 })
             ranking.sort(key=lambda r: r["ret"], reverse=True)
             best_env = ranking[0]["id"] if ranking else 0

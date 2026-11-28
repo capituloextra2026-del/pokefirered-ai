@@ -1150,7 +1150,7 @@ function render(d) {
   const rk = d.ranking || [];
   document.getElementById("rank-body").innerHTML = rk.map(r => {
     const col = ENV_COLORS[r.id % ENV_COLORS.length];
-    return `<tr class="${r.id === d.best_env ? 'best' : ''}"><td><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${col};margin-right:6px"></span>#${r.id}</td><td>${r.ret.toFixed(2)}</td><td>${r.map}</td><td>(${r.x},${r.y})</td><td>${r.tiles}</td><td>${r.steps}</td></tr>`;
+    return `<tr class="${r.id === d.best_env ? 'best' : ''}"><td><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${col};margin-right:6px"></span>#${r.id}${r.waiting ? ' ⏸' : ''}</td><td>${r.ret.toFixed(2)}</td><td>${r.map}</td><td>(${r.x},${r.y})</td><td>${r.tiles}</td><td>${r.steps}</td></tr>`;
   }).join("");
 }
 
