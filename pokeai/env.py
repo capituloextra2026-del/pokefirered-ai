@@ -346,7 +346,7 @@ class FireRedEnv:
         self.stuck_steps = (self.stuck_steps + 1) if cur_pos == self._prev_pos else 0
         self._prev_pos = cur_pos
 
-        reward, parts, goal = self.tracker.compute(obs)
+        reward, parts, goal = self.tracker.compute(obs, action=act_i)
         self.steps_since_reward = 0 if reward > 0.05 else (self.steps_since_reward + 1)
         self.ep_return += reward
         done = goal or (self.step_count >= self.max_steps)

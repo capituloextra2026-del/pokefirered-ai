@@ -187,6 +187,7 @@ DEFAULT_WEIGHTS: Dict[str, float] = {
     "badge_gain": 50.0,
     "step_pen": -0.01,
     "stuck_pen": -0.05,
+    "wall_bump": -0.08,
     "pts_per_neuron": 0.00001,
     "layer_depth_mult": 0.25,
 }
@@ -264,7 +265,7 @@ class RewardTracker:
         self.last_hp_ratio = _party_hp_ratio(obs)
         self.last_alive = _party_alive(obs)
 
-    def compute(self, obs: dict) -> Tuple[float, Dict[str, float], bool]:
+    def compute(self, obs: dict, action: int = -1) -> Tuple[float, Dict[str, float], bool]:
         """Retorna (recompensa_total, breakdown_por_parte, atingiu_meta)."""
         w = self.weights
         parts = {
@@ -279,6 +280,7 @@ class RewardTracker:
             "badge": 0.0,
             "step_pen": w["step_pen"],
             "stuck_pen": 0.0,
+            "wall": 0.0,
         }
         cur_map = (obs["map_group"], obs["map_num"])
         pos = (obs["map_group"], obs["map_num"], obs["x"], obs["y"])
@@ -303,6 +305,12 @@ class RewardTracker:
             if cur_map not in self.seen_cutscenes:
                 self.seen_cutscenes.add(cur_map)
                 parts["story"] += w["cutscene_event"] * area_mult
+
+        # Penalidade ao andar em direção a uma parede (ações 4=↑, 5=↓, 6=←, 7=→ contra adj_tiles[d]==1)
+        if 4 <= action <= 7 and obs["player_free"] and not obs["in_battle"] and not obs["dialog_active"] and pos == self.last_pos:
+            adj = obs.get("adj_tiles", [0, 0, 0, 0])
+            if adj[action - 4] == 1:
+                parts["wall"] += w.get("wall_bump", -0.08)
 
         # Início de batalha contra treinador (ex: Rival no lab, treinadores de rota, líderes de ginásio)
         if obs["in_battle"] and not self.last_in_battle and (obs.get("battle_flags", 0) & 1):
