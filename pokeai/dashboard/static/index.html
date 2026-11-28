@@ -121,7 +121,7 @@
   <div class="grid3b">
     <div class="card"><h2><span>Retorno Médio por Episódio</span><span style="color:var(--ok)">● Retorno</span></h2><canvas id="ch-ret" class="chart"></canvas></div>
     <div class="card"><h2><span>Entropia & Perda PPO</span><span><span style="color:var(--warn)">● Entropia</span> &nbsp;<span style="color:#f87171">● Perda</span></span></h2><canvas id="ch-loss" class="chart"></canvas></div>
-    <div class="card"><h2><span>Mapa de Exploração (Mapa Atual)</span><span><span style="color:var(--warn)">● NPC</span> &nbsp;<span style="color:var(--purple)">● Item</span> &nbsp;<span style="color:var(--accent)">■ Agente</span></span></h2><canvas id="ch-map" class="chart"></canvas></div>
+    <div class="card"><h2><span>Mapa de Exploração (Mapa Atual)</span><span><span style="color:var(--ok)">■ Porta</span> &nbsp;<span style="color:var(--warn)">● NPC</span> &nbsp;<span style="color:var(--purple)">● Item</span></span></h2><canvas id="ch-map" class="chart"></canvas></div>
   </div>
 
   <div class="card" style="margin-bottom:12px">
@@ -342,8 +342,13 @@ function drawMap(pts, entities, ranking, curMapName) {
   ents.forEach(e => {
     const x = ox + (e.x - minX) * cell + (cell - 2) / 2;
     const y = oy + (e.y - minY) * cell + (cell - 2) / 2;
-    ctx.fillStyle = e.kind === 2 ? "#a78bfa" : "#f59e0b";
-    ctx.beginPath(); ctx.arc(x, y, Math.max(3, cell * 0.34), 0, Math.PI * 2); ctx.fill();
+    if (e.kind === 3) {
+      ctx.fillStyle = "#10b981";
+      ctx.fillRect(ox + (e.x - minX) * cell, oy + (e.y - minY) * cell, cell - 2, cell - 2);
+    } else {
+      ctx.fillStyle = e.kind === 2 ? "#a78bfa" : "#f59e0b";
+      ctx.beginPath(); ctx.arc(x, y, Math.max(3, cell * 0.34), 0, Math.PI * 2); ctx.fill();
+    }
   });
   // Desenha todas as simulações no mapa atual com cores distintas + rótulo #id
   peers.forEach(r => {

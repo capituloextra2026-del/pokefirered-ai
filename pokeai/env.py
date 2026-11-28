@@ -18,11 +18,11 @@ def make_visited_map_channel(obs: dict, visited_tiles: set, stage: int) -> np.nd
     for (g, n, tx, ty) in visited_tiles:
         if g == mg and n == mn and 0 <= tx < 60 and 0 <= ty < 40:
             ch[ty * 2 : ty * 2 + 2, tx * 2 : tx * 2 + 2] = 0.35
-    # Pessoas/NPCs (0.70) e Itens no chão (0.90) destacados diretamente na visão da CNN
+    # Pessoas/NPCs (0.70), Portas/Escadas (0.85) e Itens no chão (0.92) na visão da CNN
     for ent in obs.get("entities", []):
         ex, ey, ek = ent["x"], ent["y"], ent["kind"]
         if 0 <= ex < 60 and 0 <= ey < 40:
-            ch[ey * 2 : ey * 2 + 2, ex * 2 : ex * 2 + 2] = 0.90 if ek == 2 else 0.70
+            ch[ey * 2 : ey * 2 + 2, ex * 2 : ex * 2 + 2] = 0.92 if ek == 2 else (0.85 if ek == 3 else 0.70)
     wp = MAP_WAYPOINTS.get((mg, mn))
     if stage == 2 and (mg, mn) == MAP_PALLET:
         wp = (16, 13)
