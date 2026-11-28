@@ -70,6 +70,7 @@
       <span>Vel: <strong id="st-sps" style="color:var(--cyan)">0</strong> pass/s</span>
       <span>Tempo: <strong id="st-time">00:00</strong></span>
       <span>Envs: <strong id="st-envs" style="color:var(--warn)">6</strong></span>
+      <span>Neurônios: <strong id="st-neurons" style="color:var(--purple)">0 / 0</strong></span>
       <span>GPU: <strong id="st-dev" style="color:var(--ok)">CUDA</strong></span>
     </div>
     <div class="btns">
@@ -677,7 +678,10 @@ function render(d) {
     return `<div class="bar-wrap"><span style="width:52px">${an}</span><div class="bar-bg"><div class="bar-fill" style="width:${(p*100).toFixed(1)}%"></div></div><span style="width:122px;text-align:right">${(p*100).toFixed(0)}% <span style="color:var(--ok)">| ${avgTxt}</span></span></div>`;
   }).join("");
   if (d.activations && d.activations.neurons_fired !== undefined) {
-    document.getElementById("nn-fired").textContent = `${d.activations.neurons_fired} / ${d.activations.neurons_total || 0}`;
+    const ntxt = `${d.activations.neurons_fired} / ${d.activations.neurons_total || 0}`;
+    document.getElementById("nn-fired").textContent = ntxt;
+    const tn = document.getElementById("st-neurons");
+    if (tn) tn.textContent = ntxt;
   }
   if (d.activations && d.activations.layer_stats) {
     window._layerHist = window._layerHist || {};
