@@ -145,7 +145,7 @@ class RewardTracker:
     global_talked_tiles: Dict[Tuple[int, int, int, int], int] = field(default_factory=dict)
     global_seen_species: Dict[int, int] = field(default_factory=dict)
     global_caught_species: Dict[int, int] = field(default_factory=dict)
-    talked_tiles: Set[Tuple[int, int, int, int]] = field(default_factory=set)
+    talked_tiles: Dict[Tuple[int, int, int, int], int] = field(default_factory=dict)
     seen_species: Set[int] = field(default_factory=set)
     caught_species: Set[int] = field(default_factory=set)
     triggered_milestones: Set[str] = field(default_factory=set)
@@ -244,12 +244,16 @@ class RewardTracker:
                 parts["waypoint"] += 0.35 * (prev_best - dist)
                 self.best_dist_by_map[cur_map] = dist
 
-        # 3. Interação produtiva com NPCs/objetos (1x por posição no episódio + descoberta global)
-        if obs["dialog_active"] and not self.last_dialog and pos not in self.talked_tiles:
-            self.talked_tiles.add(pos)
-            gt_cnt = self.global_talked_tiles.get(pos, 0) + 1
-            self.global_talked_tiles[pos] = gt_cnt
-            parts["dialog"] += 0.50 + (1.0 / (gt_cnt ** 0.5))
+        # 3. Interação produtiva com NPCs/objetos (1x positiva; repetir no mesmo tile perde pontos!)
+        if obs["dialog_active"] and not self.last_dialog:
+            cnt = self.talked_tiles.get(pos, 0) + 1
+            self.talked_tiles[pos] = cnt
+            if cnt == 1:
+                gt_cnt = self.global_talked_tiles.get(pos, 0) + 1
+                self.global_talked_tiles[pos] = gt_cnt
+                parts["dialog"] += 0.50 + (1.0 / (gt_cnt ** 0.5))
+            else:
+                parts["dialog"] -= min(0.60, 0.15 * (cnt - 1))
         self.last_dialog = obs["dialog_active"]
 
         # 4. Anti-travamento e anti-oscilação A-B-A-B

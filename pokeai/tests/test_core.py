@@ -31,12 +31,12 @@ def test_rewards_stage1_milestones_and_anti_exploit():
     _, p_again, _ = tr.compute(_fake_obs(*MAP_BEDROOM_2F, 5, 3))
     assert p_again["waypoint"] == 0.0  # anti-farm garantido!
 
-    # Diálogo pontua 1x no mesmo tile
+    # Diálogo pontua 1x no mesmo tile; repetir no mesmo objeto/NPC perde pontos!
     _, pd1, _ = tr.compute(_fake_obs(*MAP_BEDROOM_2F, 5, 3, dialog=1))
     assert pd1["dialog"] >= 1.49
     tr.compute(_fake_obs(*MAP_BEDROOM_2F, 5, 3, dialog=0))
     _, pd2, _ = tr.compute(_fake_obs(*MAP_BEDROOM_2F, 5, 3, dialog=1))
-    assert pd2["dialog"] == 0.0
+    assert pd2["dialog"] == -0.15
 
     # Marcos de mapa
     _, p2, g2 = tr.compute(_fake_obs(*MAP_HOUSE_1F, 2, 2))
