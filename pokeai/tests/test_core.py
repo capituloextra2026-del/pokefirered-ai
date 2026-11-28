@@ -7,9 +7,11 @@ from pokeai.policy import (
     FRAME_CHANNELS,
     STATE_DIM,
     FireRedPolicy,
+    compute_valid_action_mask,
     encode_state_vector,
     type_effectiveness,
 )
+from pokeai.hybrid import TopologicalNavigator
 from pokeai.ppo import PPOTrainer, compute_gae
 from pokeai.rewards import MAP_BEDROOM_2F, MAP_HOUSE_1F, MAP_PALLET, RewardTracker
 from pokeai.vecenv import VecFireRedEnv
@@ -127,6 +129,20 @@ def test_vecenv_waits_for_best_before_reset():
     vec.step(np.array([0, 0]))
     assert vec.all_finished() and vec.best_finished_idx() == 1
     vec.pool.shutdown(wait=False)
+
+
+def test_directional_ledge_jump_sides():
+    # adj_tiles = [UP, DOWN, LEFT, RIGHT]; código 5=pulo↓, 8=pulo↑, 9=pulo←, 10=pulo→
+    obs_south = _fake_obs()
+    obs_south["adj_tiles"] = [5, 5, 1, 0]  # UP tem barranco↓ (bloqueado!), DOWN tem barranco↓ (saltável!)
+    m = compute_valid_action_mask(obs_south, use_masking=True)
+    assert (not m[4]) and m[5] and (not m[6]) and m[7]
+
+    nav = TopologicalNavigator()
+    assert nav._passable(5, 0, 1) and not nav._passable(5, 0, -1)
+    assert nav._passable(8, 0, -1) and not nav._passable(8, 0, 1)
+    assert nav._passable(9, -1, 0) and not nav._passable(9, 1, 0)
+    assert nav._passable(10, 1, 0) and not nav._passable(10, -1, 0)
 
 
 def test_gae_reference():

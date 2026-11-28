@@ -616,6 +616,7 @@ def main():
                 best_env=best_env,
                 best_mem_text=best_mem_text,
                 ranking=ranking,
+                env_grids=[((_e.last_obs or {}).get("local_grid").tolist() if (_e.last_obs or {}).get("local_grid") is not None else []) for _e in vec.envs],
                 action_neuron_avg=act_neuron_avg,
                 discovered_maps=discovered_list,
                 npcs_talked=len(all_npcs),

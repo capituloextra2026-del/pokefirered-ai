@@ -79,8 +79,19 @@ class TopologicalNavigator:
                 self.warp_edges[((pmg, pmn), (ox, oy))] = cur
         self._last_pos = (mg, mn, px, py)
 
-    def _passable(self, code: int) -> bool:
-        return code in (0, 2, 3, 5)  # livre, porta/warp, mato, pulo
+    def _passable(self, code: int, dx: int = 0, dy: int = 0) -> bool:
+        if code in (0, 2, 3):
+            return True
+        # Barranco saltável só é passável na direção do salto: 5=↓, 8=↑, 9=←, 10=→
+        if code == 5:
+            return (dx, dy) == (0, 1)
+        if code == 8:
+            return (dx, dy) == (0, -1)
+        if code == 9:
+            return (dx, dy) == (-1, 0)
+        if code == 10:
+            return (dx, dy) == (1, 0)
+        return False
 
     def astar_action(
         self,
@@ -135,7 +146,7 @@ class TopologicalNavigator:
             for dx, dy, _act in dirs:
                 nx, ny = cx + dx, cy + dy
                 code = grid.get((nx, ny), 0)
-                if not self._passable(code) and (nx, ny) != (gx, gy):
+                if not self._passable(code, dx, dy) and (nx, ny) != (gx, gy):
                     continue
                 ng = cg + 1
                 if ng < g_score.get((nx, ny), 999999):

@@ -10,8 +10,8 @@ from .policy import ACTION_KEYS, NUM_ACTIONS, encode_state_vector
 from .rewards import MAP_PALLET, MAP_WAYPOINTS, STAGES, RewardTracker
 
 # Assinatura fixa e espaçada por tipo de tile na grade local 11x11 (canal 4 da CNN):
-# 0=livre(0.12), 1=parede(0.0), 2=porta(0.98), 3=mato(0.38), 4=água(0.52), 5=pulo(0.66), 6=NPC(0.80), 7=item(0.90)
-_GRID_LUT = np.array([0.12, 0.0, 0.98, 0.38, 0.52, 0.66, 0.80, 0.90], dtype=np.float32)
+# 0=livre(0.12), 1=parede(0.0), 2=porta(0.98), 3=mato(0.38), 4=água(0.52), 5=pulo↓(0.66), 6=NPC(0.80), 7=item(0.90), 8=pulo↑(0.70), 9=pulo←(0.74), 10=pulo→(0.78)
+_GRID_LUT = np.array([0.12, 0.0, 0.98, 0.38, 0.52, 0.66, 0.80, 0.90, 0.70, 0.74, 0.78], dtype=np.float32)
 
 
 def make_visited_map_channel(obs: dict, visited_tiles: set, stage: int) -> np.ndarray:
@@ -40,7 +40,7 @@ def make_visited_map_channel(obs: dict, visited_tiles: set, stage: int) -> np.nd
 def _get_tile_lut(weights: Optional[dict] = None) -> np.ndarray:
     if not weights:
         return _GRID_LUT
-    return np.array([float(weights.get(f"tile_val_{i}", _GRID_LUT[i])) for i in range(8)], dtype=np.float32)
+    return np.array([float(weights.get(f"tile_val_{i}", _GRID_LUT[i])) for i in range(11)], dtype=np.float32)
 
 
 def make_local_grid_channel(obs: dict, weights: Optional[dict] = None) -> np.ndarray:
@@ -50,7 +50,7 @@ def make_local_grid_channel(obs: dict, weights: Optional[dict] = None) -> np.nda
     if lg is None or len(lg) != 121:
         return ch
     lut = _get_tile_lut(weights)
-    grid2d = lut[np.clip(lg, 0, 7)].reshape(11, 11)
+    grid2d = lut[np.clip(lg, 0, 10)].reshape(11, 11)
     # 11 * 7 = 77px -> centraliza em 80x120 (y0=1, x0=21)
     up = np.repeat(np.repeat(grid2d, 7, axis=0), 7, axis=1)
     ch[1:78, 21:98] = up
@@ -73,7 +73,7 @@ def make_rad5_xy_val_vec(obs: dict, weights: Optional[dict] = None) -> np.ndarra
     lut = _get_tile_lut(weights)
     v[:, 0] = _RAD5_DX
     v[:, 1] = _RAD5_DY
-    v[:, 2] = lut[np.clip(lg, 0, 7)]
+    v[:, 2] = lut[np.clip(lg, 0, 10)]
     return v.reshape(-1)
 
 

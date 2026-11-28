@@ -79,8 +79,11 @@ def compute_valid_action_mask(obs: dict, use_masking: bool = True) -> np.ndarray
         return mask
     if obs.get("player_free") and not obs.get("in_battle") and not obs.get("dialog_active") and not obs.get("menu_open"):
         adj = obs.get("adj_tiles", [0, 0, 0, 0])
+        # Bloqueia parede (1) e lados não-saltáveis dos barrancos (5=↓, 8=↑, 9=←, 10=→)
+        allow_jump = (8, 5, 9, 10)  # índice d: 0=UP, 1=DOWN, 2=LEFT, 3=RIGHT
         for d in range(4):
-            if adj[d] == 1:  # Parede/Colisão
+            t = adj[d]
+            if t == 1 or (t in (5, 8, 9, 10) and t != allow_jump[d]):
                 mask[4 + d] = False
         if not mask[4:8].any():
             mask[4:8] = True
@@ -116,7 +119,7 @@ def encode_state_vector(obs: dict, ctx: Optional[dict] = None) -> np.ndarray:
         v[36 + b] = 1.0 if (fb & (1 << b)) else 0.0
     adj = obs.get("adj_tiles", [0, 0, 0, 0])
     for d in range(4):
-        v[44 + d] = adj[d] / 7.0
+        v[44 + d] = adj[d] / 10.0
 
     # --- 1. local_grid + geometria [48..55] ---
     v[48] = min(obs.get("map_width", 0) / 64.0, 1.0)
