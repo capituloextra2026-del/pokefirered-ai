@@ -39,6 +39,7 @@ class DashboardState:
             "use_hybrid": True,
             "hybrid_assist": 0.35,
             "use_go_explore": True,
+            "stage_pass_streak": 5,
             "rnd_coef": 0.05,
             "sil_coef": 0.10,
             "attn_strength": 1.0,
@@ -215,6 +216,11 @@ def start_dashboard_server(state: DashboardState, host: str = "127.0.0.1", port:
                         if "frameskip" in ev:
                             try:
                                 state.env_vars["frameskip"] = max(1, min(120, int(ev["frameskip"])))
+                            except (TypeError, ValueError):
+                                pass
+                        if "stage_pass_streak" in ev:
+                            try:
+                                state.env_vars["stage_pass_streak"] = max(0, min(100, int(ev["stage_pass_streak"])))
                             except (TypeError, ValueError):
                                 pass
                         cfg_changed = True

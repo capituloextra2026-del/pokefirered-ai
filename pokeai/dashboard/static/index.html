@@ -89,7 +89,7 @@
 </head>
 <body>
   <div class="topbar">
-    <div class="title"><span class="dot" id="dot"></span><span id="stage-name">Pokémon FireRed AI</span></div>
+    <div class="title"><span class="dot" id="dot"></span><span id="stage-name">Pokémon FireRed AI</span><span class="pill" id="st-passes" title="Aprovações seguidas para avançar estágio">0/5</span></div>
     <div class="stats">
       <span>Passos: <strong id="st-steps">0</strong></span>
       <span>Vel: <strong id="st-sps" style="color:var(--cyan)">0</strong> pass/s</span>
@@ -253,6 +253,7 @@
       <label class="sensor-toggle"><span>Híbrido (A*+Macro)</span><input id="ev-use_hybrid" type="checkbox" checked /></label>
       <label class="sensor-toggle"><span>Assist. A*</span><input id="ev-hybrid_assist" type="number" step="0.05" min="0" max="1" value="0.35" style="width:58px;background:#0f172a;color:var(--fg);border:1px solid #334155;border-radius:4px;padding:2px 4px" /></label>
       <label class="sensor-toggle"><span>Go-Explore</span><input id="ev-use_go_explore" type="checkbox" checked /></label>
+      <label class="sensor-toggle"><span>Aprov. Avançar</span><input id="ev-stage_pass_streak" type="number" step="1" min="0" max="100" value="5" style="width:58px;background:#0f172a;color:var(--fg);border:1px solid #334155;border-radius:4px;padding:2px 4px" /></label>
       <label class="sensor-toggle"><span>RND Curios.</span><input id="ev-rnd_coef" type="number" step="0.01" min="0" max="1" value="0.05" style="width:62px;background:#0f172a;color:var(--fg);border:1px solid #334155;border-radius:4px;padding:2px 4px" /></label>
       <label class="sensor-toggle"><span>SIL Imitação</span><input id="ev-sil_coef" type="number" step="0.02" min="0" max="1" value="0.10" style="width:62px;background:#0f172a;color:var(--fg);border:1px solid #334155;border-radius:4px;padding:2px 4px" /></label>
       <label class="sensor-toggle"><span>Força Attn</span><input id="ev-attn_strength" type="number" step="0.1" min="0" max="4" value="1.0" style="width:62px;background:#0f172a;color:var(--fg);border:1px solid #334155;border-radius:4px;padding:2px 4px" /></label>
@@ -516,6 +517,7 @@ function applyEnvVars() {
     use_hybrid: document.getElementById("ev-use_hybrid").checked,
     hybrid_assist: parseFloat(document.getElementById("ev-hybrid_assist").value) || 0,
     use_go_explore: document.getElementById("ev-use_go_explore").checked,
+    stage_pass_streak: parseInt(document.getElementById("ev-stage_pass_streak").value, 10) || 0,
     rnd_coef: parseFloat(document.getElementById("ev-rnd_coef").value) || 0,
     sil_coef: parseFloat(document.getElementById("ev-sil_coef").value) || 0,
     attn_strength: parseFloat(document.getElementById("ev-attn_strength").value) || 0,
@@ -574,7 +576,7 @@ function hydrateConfigs(d) {
     if (uhy && d.env_vars.use_hybrid !== undefined) uhy.checked = !!d.env_vars.use_hybrid;
     const uge = document.getElementById("ev-use_go_explore");
     if (uge && d.env_vars.use_go_explore !== undefined) uge.checked = !!d.env_vars.use_go_explore;
-    ["hybrid_assist","rnd_coef","sil_coef","attn_strength","frameskip","lr","ent_coef","gamma","clip_eps"].forEach(k => {
+    ["stage_pass_streak","hybrid_assist","rnd_coef","sil_coef","attn_strength","frameskip","lr","ent_coef","gamma","clip_eps"].forEach(k => {
       const el = document.getElementById("ev-" + k);
       if (el && el !== active && d.env_vars[k] !== undefined) el.value = d.env_vars[k];
     });
@@ -865,6 +867,8 @@ function render(d) {
   document.getElementById("btn-pause").textContent = d.paused ? "Retomar" : "Pausar";
   document.getElementById("btn-det").textContent = d.deterministic ? "Modo: Determinístico" : "Modo: Estocástico";
   document.getElementById("stage-name").textContent = d.stage_name || "Pokémon FireRed AI";
+  const ps = document.getElementById("st-passes");
+  if (ps) ps.textContent = `Aprov: ${d.consecutive_passes ?? 0}/${(d.env_vars && d.env_vars.stage_pass_streak) ?? 5}`;
   document.getElementById("st-steps").textContent = (d.total_steps || 0).toLocaleString("pt-BR");
   document.getElementById("st-sps").textContent = (d.sps || 0).toFixed(0);
   document.getElementById("st-envs").textContent = d.num_envs ?? 6;

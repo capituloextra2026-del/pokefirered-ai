@@ -326,6 +326,8 @@ def main():
     hist_steps, hist_ret, hist_pg, hist_ent = [], [], [], []
     act_neuron_sum = np.zeros(len(ACTION_NAMES), dtype=np.float64)
     act_neuron_cnt = np.zeros(len(ACTION_NAMES), dtype=np.int64)
+    cur_stage = args.stage
+    consecutive_passes = 0
 
     try:
         while total_steps < args.total_steps:
@@ -460,9 +462,30 @@ def main():
                 buf_r[t] = rew
                 buf_d[t] = done
                 total_steps += N
-                for inf in infos:
+                for _idx_inf, inf in enumerate(infos):
                     if "episode_end_return" in inf:
                         recent_returns.append(inf["episode_end_return"])
+                        if inf.get("episode_end_goal"):
+                            consecutive_passes += 1
+                            req_pass = int(dash.env_vars.get("stage_pass_streak", 5))
+                            if req_pass > 0 and consecutive_passes >= req_pass and (cur_stage + 1) in STAGES:
+                                nxt_stage = cur_stage + 1
+                                nxt_cfg = STAGES[nxt_stage]
+                                nxt_ckpt = os.path.join(proj_root, "checkpoints", nxt_cfg["checkpoint"])
+                                if not os.path.isfile(nxt_ckpt):
+                                    vec.envs[_idx_inf].save_checkpoint(nxt_ckpt)
+                                if os.path.isfile(nxt_ckpt):
+                                    cur_stage = nxt_stage
+                                    consecutive_passes = 0
+                                    for _ve in vec.envs:
+                                        _ve.stage = cur_stage
+                                        _ve.checkpoint_path = nxt_ckpt
+                                        _ve.tracker.stage = cur_stage
+                                    dash.max_steps = nxt_cfg["max_steps"]
+                                    dash.update_payload(stage=cur_stage, stage_name=nxt_cfg["name"])
+                                    print(f"[pokeai] PROMOÇÃO AUTOMÁTICA! Avançou para {nxt_cfg['name']} após {req_pass} aprovações seguidas!")
+                        else:
+                            consecutive_passes = 0
 
             with torch.no_grad():
                 with policy_lock:
@@ -553,6 +576,7 @@ def main():
                 explained_var=round(stats.get("explained_var", 0.0), 3),
                 grad_norm=round(stats.get("grad_norm", 0.0), 3),
                 go_cells=len(go_archive.cells),
+                consecutive_passes=consecutive_passes,
                 history={"steps": hist_steps[-80:], "mean_return": hist_ret[-80:], "pg_loss": hist_pg[-80:], "entropy": hist_ent[-80:]},
             )
             with open(metrics_path, "a", encoding="utf-8") as mf:
