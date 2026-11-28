@@ -633,17 +633,35 @@ function drawNN(acts) {
     const padT = 26, padB = 14, spanY = h - padT - padB;
     return L.vals.map((v, i) => ({ x: xs[li], y: padT + (n === 1 ? spanY/2 : (i/(n-1))*spanY), v }));
   });
-  const skipRGB = [[59,130,246],[217,70,239],[34,197,94],[250,204,21],[249,115,22],[244,63,94]];
+  const layerRGB = (li) => {
+    const isOut = li === layers.length - 1;
+    if (li === 0) return [56, 189, 248];   // Estado: Azul Céu
+    if (li === 1) return [168, 85, 247];   // CNN: Roxo Vivo
+    if (isOut) return [239, 68, 68];       // Ações: Vermelho
+    const mlpPal = [
+      [34, 197, 94],   // MLP1: Verde Esmeralda
+      [245, 158, 11],  // MLP2: Âmbar Ouro
+      [236, 72, 153],  // MLP3: Rosa Choque
+      [6, 182, 212],   // MLP4: Ciano Turquesa
+      [132, 204, 22],  // MLP5: Verde Lima
+      [249, 115, 22],  // MLP6: Laranja
+      [129, 140, 248], // MLP7: Índigo
+      [244, 63, 94],   // MLP8: Carmim
+      [45, 212, 191],  // MLP9: Água-marinha
+      [250, 204, 21],  // MLP10: Amarelo Sol
+    ];
+    return mlpPal[(li - 2) % mlpPal.length];
+  };
   for (let li = 0; li < coords.length - 2; li++) {
-    const sc = skipRGB[li % skipRGB.length];
+    const sc = layerRGB(li);
     for (let lj = li + 2; lj < coords.length; lj++) {
       const A = coords[li], B = coords[lj];
       for (let i = 0; i < A.length; i += 4) {
         for (let j = 0; j < B.length; j += 4) {
           const s = Math.abs(A[i].v * B[j].v);
           if (s < 0.10) continue;
-          ctx.strokeStyle = `rgba(${sc[0]},${sc[1]},${sc[2]},${Math.min(0.65, 0.18 + s * 0.5)})`;
-          ctx.lineWidth = 1.1;
+          ctx.strokeStyle = `rgba(${sc[0]},${sc[1]},${sc[2]},${Math.min(0.75, 0.22 + s * 0.55)})`;
+          ctx.lineWidth = 1.2;
           ctx.beginPath();
           ctx.moveTo(A[i].x, A[i].y);
           ctx.quadraticCurveTo((A[i].x + B[j].x) / 2, Math.min(A[i].y, B[j].y) - 20, B[j].x, B[j].y);
@@ -653,12 +671,13 @@ function drawNN(acts) {
     }
   }
   for (let li = 0; li < coords.length - 1; li++) {
+    const fc = layerRGB(li);
     const A = coords[li], B = coords[li + 1];
     for (let i = 0; i < A.length; i++) {
       for (let j = 0; j < B.length; j += 2) {
         const s = Math.abs(A[i].v * B[j].v);
         if (s < 0.06) continue;
-        ctx.strokeStyle = `rgba(56,189,248,${Math.min(0.6, s * 0.65)})`;
+        ctx.strokeStyle = `rgba(${fc[0]},${fc[1]},${fc[2]},${Math.min(0.72, 0.14 + s * 0.65)})`;
         ctx.lineWidth = 0.8 + s * 1.6;
         ctx.beginPath(); ctx.moveTo(A[i].x, A[i].y); ctx.lineTo(B[j].x, B[j].y); ctx.stroke();
       }
@@ -681,11 +700,10 @@ function drawNN(acts) {
       }
     }
   }
-  const mlpPalette = [[34,197,94],[20,184,166],[234,179,8],[249,115,22],[236,72,153],[244,63,94]];
   const maxProbIdx = (acts.probs || []).reduce((bi, v, i, a) => v > (a[bi] ?? -1) ? i : bi, 0);
   coords.forEach((pts, li) => {
     const isOut = li === layers.length - 1;
-    const rgb = li === 0 ? [56,189,248] : li === 1 ? [168,85,247] : isOut ? [239,68,68] : mlpPalette[(li - 2) % mlpPalette.length];
+    const rgb = layerRGB(li);
     ctx.fillStyle = `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`; ctx.font = "bold 11px Segoe UI, sans-serif"; ctx.textAlign = "center";
     ctx.fillText(layers[li].name, xs[li], 15);
     pts.forEach((p, i) => {
