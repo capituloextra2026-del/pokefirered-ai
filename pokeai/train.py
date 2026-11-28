@@ -229,7 +229,12 @@ def main():
                 "reward_weights": rw,
                 "sensor_toggles": stog,
             }, tmp_pt)
-            os.replace(tmp_pt, target_path)
+            for _attempt in range(5):
+                try:
+                    os.replace(tmp_pt, target_path)
+                    break
+                except PermissionError:
+                    time.sleep(0.05)
 
     def _on_cfg_change() -> None:
         with policy_lock:
