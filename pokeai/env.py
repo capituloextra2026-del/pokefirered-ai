@@ -277,6 +277,7 @@ class FireRedEnv:
         self.last_obs: Optional[dict] = None
         self.last_action = 0
         self.action_hist: deque = deque()
+        self.ai_mem = np.zeros(256, dtype=np.float32)
         self.stuck_steps = 0
         self.steps_since_reward = 0
         self._prev_pos = (0, 0, 0, 0)
@@ -357,6 +358,7 @@ class FireRedEnv:
         self.ep_return = 0.0
         self.last_action = 0
         self.action_hist.clear()
+        self.ai_mem.fill(0.0)
         self.stuck_steps = 0
         self.steps_since_reward = 0
         self._prev_pos = (obs["map_group"], obs["map_num"], obs["x"], obs["y"])

@@ -264,6 +264,7 @@ class FireRedPolicy(nn.Module):
         self.thought_cycles: int = max(1, min(4, int(thought_cycles)))
         self.trace_k: int = 20
         self.action_hist_k: int = 16
+        self.mem_k: int = 32
         self.sensor_toggles: Dict[str, bool] = dict(DEFAULT_SENSOR_TOGGLES)
         self.register_buffer("state_mask", torch.ones(state_dim, dtype=torch.float32), persistent=False)
         self._use_local_grid_ch = True
@@ -304,6 +305,13 @@ class FireRedPolicy(nn.Module):
         self.rad5_proj = nn.Linear(363, cnn_dim)
         nn.init.zeros_(self.rad5_proj.weight)
         nn.init.zeros_(self.rad5_proj.bias)
+        # Memória Scratchpad gravável pela IA (0..256 caracteres ajustável no HUD)
+        self.mem_read_proj = nn.Linear(256, cnn_dim)
+        nn.init.zeros_(self.mem_read_proj.weight)
+        nn.init.zeros_(self.mem_read_proj.bias)
+        self.mem_write_head = nn.Linear(cum_in, 256)
+        nn.init.zeros_(self.mem_write_head.weight)
+        nn.init.zeros_(self.mem_write_head.bias)
         # Computação condicional: a própria IA escolhe o limiar de disparo (budget) por camada em cada passo
         self.budget_head = nn.Linear(cnn_dim + state_dim, len(self.mlps))
         nn.init.zeros_(self.budget_head.weight)
@@ -346,6 +354,23 @@ class FireRedPolicy(nn.Module):
             nrp.weight[:co, :].copy_(self.rad5_proj.weight[:co, :])
             nrp.bias[:co].copy_(self.rad5_proj.bias[:co])
             self.rad5_proj = nrp
+        if self.mem_read_proj.out_features != out_d:
+            nmr = nn.Linear(256, out_d, device=dev)
+            nn.init.zeros_(nmr.weight)
+            nn.init.zeros_(nmr.bias)
+            co = min(out_d, self.mem_read_proj.out_features)
+            nmr.weight[:co, :].copy_(self.mem_read_proj.weight[:co, :])
+            nmr.bias[:co].copy_(self.mem_read_proj.bias[:co])
+            self.mem_read_proj = nmr
+        tot_in = self._total_in()
+        if self.mem_write_head.in_features != tot_in:
+            nmw = nn.Linear(tot_in, 256, device=dev)
+            nn.init.zeros_(nmw.weight)
+            nn.init.zeros_(nmw.bias)
+            ci = min(tot_in, self.mem_write_head.in_features)
+            nmw.weight[:, :ci].copy_(self.mem_write_head.weight[:, :ci])
+            nmw.bias.copy_(self.mem_write_head.bias)
+            self.mem_write_head = nmw
         b_in, b_out = self.cnn_dim + self.state_dim, len(self.mlps)
         if self.budget_head.in_features != b_in or self.budget_head.out_features != b_out:
             nb = nn.Linear(b_in, b_out, device=dev)
@@ -520,6 +545,7 @@ class FireRedPolicy(nn.Module):
         capture: bool = False,
         act_hist: Optional[torch.Tensor] = None,
         rad5_xy: Optional[torch.Tensor] = None,
+        mem_vec: Optional[torch.Tensor] = None,
     ) -> Tuple[torch.Tensor, torch.Tensor, Dict]:
         if not self._use_local_grid_ch and frames.shape[1] >= 5:
             frames = frames.clone()
@@ -536,6 +562,13 @@ class FireRedPolicy(nn.Module):
             c_base = torch.relu(c_base + 0.25 * torch.tanh(self.act_hist_proj(ah)))
         if rad5_xy is not None and self._use_local_grid_ch:
             c_base = torch.relu(c_base + 0.25 * torch.tanh(self.rad5_proj(rad5_xy.to(frames.device))))
+        mk = max(0, min(256, int(self.mem_k)))
+        if mem_vec is not None and mk > 0:
+            mv = mem_vec.to(frames.device)
+            if mk < 256:
+                mv = mv.clone()
+                mv[:, mk:] = 0.0
+            c_base = torch.relu(c_base + 0.25 * torch.tanh(self.mem_read_proj(mv)))
         c = c_base
         cycles = max(1, min(4, int(self.thought_cycles)))
         mlp_acts = []
@@ -586,6 +619,8 @@ class FireRedPolicy(nn.Module):
         all_h = torch.cat(feats, dim=-1)
         logits = self.actor(all_h)
         value = self.critic(all_h).squeeze(-1)
+        mem_out = torch.sigmoid(self.mem_write_head(all_h))
+        self.last_mem_write = mem_out.detach()
 
         # Contagem literal de neurônios percorridos por camada (para pontuação modular no treino)
         self.last_layer_neurons = torch.stack(layer_active_counts, dim=-1).detach()  # [B, num_layers]
@@ -633,6 +668,8 @@ class FireRedPolicy(nn.Module):
                 "thought_cycles": cycles,
                 "trace_k": tk,
                 "action_hist_k": ahk,
+                "mem_k": mk,
+                "mem_text": "".join("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-.,!?#@ "[min(44, int(v * 45))] for v in mem_out[0, :mk].detach().cpu().tolist()) if mk > 0 else "",
                 "neurons_fired": int(total_fired[0].item()),
                 "neurons_total": int(sum(self.mlp_dims) * cycles),
                 "layer_stats": layer_stats,
@@ -648,8 +685,9 @@ class FireRedPolicy(nn.Module):
         capture: bool = False,
         act_hist: Optional[torch.Tensor] = None,
         rad5_xy: Optional[torch.Tensor] = None,
+        mem_vec: Optional[torch.Tensor] = None,
     ):
-        logits, value, acts = self.forward(frames, state, capture=capture, act_hist=act_hist, rad5_xy=rad5_xy)
+        logits, value, acts = self.forward(frames, state, capture=capture, act_hist=act_hist, rad5_xy=rad5_xy, mem_vec=mem_vec)
         dist = Categorical(logits=logits)
         action = torch.argmax(logits, dim=-1) if deterministic else dist.sample()
         log_prob = dist.log_prob(action)

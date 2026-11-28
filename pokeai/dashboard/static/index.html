@@ -158,6 +158,9 @@
         <span><span style="color:#facc15">⌣</span> Retorno L→1 (Pensamento)</span>
         <span style="margin-left:auto;color:var(--ok)">Neurônios percorridos: <strong id="nn-fired">0 / 0</strong></span>
       </div>
+      <div style="font-family:Consolas,monospace;font-size:11px;color:var(--cyan);margin-bottom:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
+        Memória IA: <strong id="nn-mem-text" style="color:#facc15">—</strong>
+      </div>
       <div style="display:flex;justify-content:space-between;font-size:10.5px;text-transform:uppercase;letter-spacing:0.6px;color:var(--muted);margin-bottom:4px">
         <span>Ação & Probabilidade</span>
         <span style="color:var(--ok)">Prob. | Média Neurônios Percorridos</span>
@@ -788,7 +791,8 @@ function render(d) {
     const tc = d.activations.thought_cycles || 2;
     const tk = d.activations.trace_k ?? 20;
     const ahk = d.activations.action_hist_k ?? 16;
-    const key = `${d.activations.cnn_dim}|${d.activations.mlp_dims.join(",")}|c${tc}|k${tk}|a${ahk}`;
+    const mk = d.activations.mem_k ?? 32;
+    const key = `${d.activations.cnn_dim}|${d.activations.mlp_dims.join(",")}|c${tc}|k${tk}|a${ahk}|m${mk}`;
     if (window._lastNNKey !== key) {
       window._lastNNKey = key;
       const cnnHtml = `<span style="color:var(--purple)">CNN:<strong>${d.activations.cnn_dim}</strong></span>
@@ -815,6 +819,10 @@ function render(d) {
         <input id="top-ahk" type="number" min="0" step="1" value="${ahk}" style="width:54px;background:#080e1c;color:var(--fg);border:1px solid #334155;border-radius:4px;padding:2px 4px;font-family:Consolas,monospace;font-size:11px" />
         <button onclick="sendCtrl({action_hist_k:Math.max(0,parseInt(document.getElementById('top-ahk').value||0,10))})" style="padding:2px 6px;font-size:11px">OK</button>
       </span>
+      <span style="margin-left:6px;color:#22c55e;display:inline-flex;align-items:center;gap:3px">Mem(chars):
+        <input id="top-mk" type="number" min="0" max="256" step="1" value="${mk}" style="width:50px;background:#080e1c;color:var(--fg);border:1px solid #334155;border-radius:4px;padding:2px 4px;font-family:Consolas,monospace;font-size:11px" />
+        <button onclick="sendCtrl({mem_k:Math.max(0,parseInt(document.getElementById('top-mk').value||0,10))})" style="padding:2px 6px;font-size:11px">OK</button>
+      </span>
       <span style="margin-left:6px;color:var(--ok);display:inline-flex;align-items:center;gap:3px">
         Pts/Neur:
         <input id="top-ppn" type="number" step="0.00001" value="${(d.reward_weights && d.reward_weights.pts_per_neuron) ?? 0.00001}" style="width:68px;background:#080e1c;color:var(--fg);border:1px solid #334155;border-radius:4px;padding:2px 4px;font-family:Consolas,monospace;font-size:11px" />
@@ -838,6 +846,8 @@ function render(d) {
     const tn = document.getElementById("st-neurons");
     if (tn) tn.textContent = ntxt;
   }
+  const mt = document.getElementById("nn-mem-text");
+  if (mt && d.activations) mt.textContent = d.activations.mem_text ? `"${d.activations.mem_text}"` : "(desligada)";
   if (d.activations && d.activations.layer_stats) {
     window._layerHist = window._layerHist || {};
     window._layerFreqHist = window._layerFreqHist || {};

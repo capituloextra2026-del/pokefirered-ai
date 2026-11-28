@@ -31,6 +31,7 @@ class DashboardState:
         self.thought_cycles = 2
         self.trace_k = 20
         self.action_hist_k = 16
+        self.mem_k = 32
         self.watched_envs = set()
         self.extra_frames: Dict[str, str] = {}
         self.reward_weights: Dict[str, float] = {}
@@ -171,6 +172,9 @@ def start_dashboard_server(state: DashboardState, host: str = "127.0.0.1", port:
                         cfg_changed = True
                     if "action_hist_k" in cmd:
                         state.action_hist_k = max(0, int(cmd["action_hist_k"]))
+                        cfg_changed = True
+                    if "mem_k" in cmd:
+                        state.mem_k = max(0, min(256, int(cmd["mem_k"])))
                         cfg_changed = True
                     if "watch_env" in cmd:
                         we = cmd["watch_env"]

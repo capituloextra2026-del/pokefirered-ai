@@ -63,12 +63,15 @@ def run_showcase_loop(
                 st = torch.as_tensor(state[None], dtype=torch.float32, device=device)
                 ah = torch.as_tensor(env.action_hist_vec(dash.action_hist_k)[None], dtype=torch.float32, device=device)
                 r5 = torch.as_tensor(env.rad5_xy_vec()[None], dtype=torch.float32, device=device)
+                mv = torch.as_tensor(env.ai_mem[None], dtype=torch.float32, device=device)
                 with policy_lock:
                     policy.set_sensor_toggles(dash.sensor_toggles)
                     policy.thought_cycles = dash.thought_cycles
                     policy.trace_k = dash.trace_k
                     policy.action_hist_k = dash.action_hist_k
-                    action, _, _, acts = policy.act(ft, st, deterministic=dash.deterministic, capture=True, act_hist=ah, rad5_xy=r5)
+                    policy.mem_k = dash.mem_k
+                    action, _, _, acts = policy.act(ft, st, deterministic=dash.deterministic, capture=True, act_hist=ah, rad5_xy=r5, mem_vec=mv)
+                    env.ai_mem = policy.last_mem_write[0].cpu().numpy()
                     ln = policy.last_layer_neurons[0].cpu().numpy()
                     lmult = float(dash.reward_weights.get("layer_depth_mult", 0.25))
                     ppn = float(dash.reward_weights.get("pts_per_neuron", 0.00001))
@@ -217,9 +220,11 @@ def main():
     dash.thought_cycles = max(1, min(4, int(saved_blob.get("thought_cycles", 2)))) if saved_blob else 2
     dash.trace_k = max(0, int(saved_blob.get("trace_k", 20))) if saved_blob else 20
     dash.action_hist_k = max(0, int(saved_blob.get("action_hist_k", 16))) if saved_blob else 16
+    dash.mem_k = max(0, min(256, int(saved_blob.get("mem_k", 32)))) if saved_blob else 32
     policy.thought_cycles = dash.thought_cycles
     policy.trace_k = dash.trace_k
     policy.action_hist_k = dash.action_hist_k
+    policy.mem_k = dash.mem_k
     init_envs = args.envs if args.envs > 0 else (int(saved_blob.get("num_envs", 6)) if saved_blob else 6)
     dash.num_envs = max(1, min(12, init_envs))
     dash.reward_weights = dict(DEFAULT_WEIGHTS)
@@ -261,6 +266,7 @@ def main():
                 "thought_cycles": dash.thought_cycles,
                 "trace_k": dash.trace_k,
                 "action_hist_k": dash.action_hist_k,
+                "mem_k": dash.mem_k,
                 "reward_weights": rw,
                 "sensor_toggles": stog,
             }, tmp_pt)
@@ -340,11 +346,16 @@ def main():
                 st = torch.as_tensor(states, dtype=torch.float32, device=device)
                 ah_batch = torch.as_tensor(np.stack([_e.action_hist_vec(dash.action_hist_k) for _e in vec.envs], axis=0), dtype=torch.float32, device=device)
                 r5_batch = torch.as_tensor(np.stack([_e.rad5_xy_vec() for _e in vec.envs], axis=0), dtype=torch.float32, device=device)
+                mv_batch = torch.as_tensor(np.stack([_e.ai_mem for _e in vec.envs], axis=0), dtype=torch.float32, device=device)
                 with policy_lock:
                     policy.thought_cycles = dash.thought_cycles
                     policy.trace_k = dash.trace_k
                     policy.action_hist_k = dash.action_hist_k
-                    act, lp, val, _ = policy.act(ft, st, act_hist=ah_batch, rad5_xy=r5_batch)
+                    policy.mem_k = dash.mem_k
+                    act, lp, val, _ = policy.act(ft, st, act_hist=ah_batch, rad5_xy=r5_batch, mem_vec=mv_batch)
+                    new_mems = policy.last_mem_write.cpu().numpy()
+                for _idx, _e in enumerate(vec.envs):
+                    _e.ai_mem = new_mems[_idx]
                     ln_batch = policy.last_layer_neurons.cpu().numpy()  # [N, L]
                 act_np = act.cpu().numpy()
                 fired_per_env = ln_batch.sum(axis=1)
