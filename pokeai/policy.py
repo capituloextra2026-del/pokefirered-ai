@@ -93,8 +93,9 @@ class FireRedPolicy(nn.Module):
         acts: Dict[str, List[float]] = {}
         if capture:
             probs = torch.softmax(logits[0], dim=-1).detach().cpu().tolist()
+            st12 = [round(float(x), 3) for x in state[0][:12].detach().cpu().tolist()]
             acts = {
-                "input_state": _pool_1d(state[0], 12),
+                "input_state": st12,
                 "cnn": _pool_1d(c[0], 16),
                 "mlp1": _pool_1d(h1[0], 16),
                 "mlp2": _pool_1d(h2[0], 12),

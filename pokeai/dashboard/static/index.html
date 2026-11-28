@@ -113,6 +113,7 @@
 
 <script>
 const ACTIONS = ["NADA","A","B","START","↑","↓","←","→","SELECT"];
+const INPUT_LABELS = ["MapG","MapN","PosX","PosY","Dir","Bat","Dlg","Livre","Insg","Din","Eqp","Mapa"];
 let curPaused = false, curDet = false;
 
 function sendCtrl(obj) {
@@ -135,7 +136,7 @@ function drawNN(acts) {
     { name: "MLP2", vals: acts.mlp2 || [] },
     { name: "Ações", vals: acts.probs || [] }
   ];
-  const xs = [45, 155, 270, 380, 475];
+  const xs = [62, 165, 275, 380, 472];
   const coords = layers.map((L, li) => {
     const n = Math.max(1, L.vals.length);
     const pad = 22, span = c.height - pad * 2;
@@ -163,6 +164,10 @@ function drawNN(acts) {
       ctx.fillStyle = p.v >= 0 ? `rgba(34,197,94,${0.2 + 0.8*mag})` : `rgba(239,68,68,${0.2 + 0.8*mag})`;
       ctx.beginPath(); ctx.arc(p.x, p.y, 4.5, 0, Math.PI * 2); ctx.fill();
       ctx.strokeStyle = "#1e293b"; ctx.lineWidth = 1; ctx.stroke();
+      if (li === 0 && INPUT_LABELS[i]) {
+        ctx.fillStyle = "#8da0c2"; ctx.textAlign = "right";
+        ctx.fillText(INPUT_LABELS[i], p.x - 8, p.y + 3);
+      }
       if (li === 4 && ACTIONS[i]) {
         ctx.fillStyle = "#e6edf7"; ctx.textAlign = "left";
         ctx.fillText(ACTIONS[i], p.x + 8, p.y + 3);
