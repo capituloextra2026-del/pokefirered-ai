@@ -188,7 +188,8 @@ const WEIGHT_GROUPS = [
   ]},
   { title: "Interações & História", color: "var(--purple)", fields: [
     ["dialog_new","Novo NPC/obj",0.5],["dialog_global","Bônus global NPC",1.0],["dialog_repeat","Item/NPC repet.",-0.15],
-    ["story_pokedex","Pokédex",20.0],["story_boots","Tênis Corrida",10.0],["story_money","Dinheiro/₽",0.002]
+    ["story_pokedex","Pokédex",20.0],["story_boots","Tênis Corrida",10.0],["story_money","Dinheiro/₽",0.002],
+    ["save_game","Salvar jogo",8.0],["save_cooldown_s","Cooldown save(s)",120.0]
   ]},
   { title: "Pokémon, XP & Captura", color: "var(--ok)", fields: [
     ["mon_seen","Monstro visto",3.0],["mon_seen_global","Novo visto glob.",5.0],["mon_caught","Capturado",12.0],
@@ -235,19 +236,21 @@ function drawNN(acts) {
     const padT = 26, padB = 14, spanY = h - padT - padB;
     return L.vals.map((v, i) => ({ x: xs[li], y: padT + (n === 1 ? spanY/2 : (i/(n-1))*spanY), v }));
   });
-  // Conexões DenseNet: arcos sutis entre fileiras não-adjacentes (todas falam com todas!)
+  // Conexões DenseNet com RGB claro por camada de origem (Estado=Azul, CNN=Magenta, MLP1=Verde, MLP2+=Amarelo)
+  const skipRGB = [[59,130,246],[217,70,239],[34,197,94],[250,204,21],[249,115,22],[244,63,94]];
   for (let li = 0; li < coords.length - 2; li++) {
+    const sc = skipRGB[li % skipRGB.length];
     for (let lj = li + 2; lj < coords.length; lj++) {
       const A = coords[li], B = coords[lj];
       for (let i = 0; i < A.length; i += 4) {
         for (let j = 0; j < B.length; j += 4) {
           const s = Math.abs(A[i].v * B[j].v);
-          if (s < 0.12) continue;
-          ctx.strokeStyle = `rgba(167,139,250,${Math.min(0.32, s * 0.35)})`;
-          ctx.lineWidth = 0.8;
+          if (s < 0.10) continue;
+          ctx.strokeStyle = `rgba(${sc[0]},${sc[1]},${sc[2]},${Math.min(0.65, 0.18 + s * 0.5)})`;
+          ctx.lineWidth = 1.1;
           ctx.beginPath();
           ctx.moveTo(A[i].x, A[i].y);
-          ctx.quadraticCurveTo((A[i].x + B[j].x) / 2, Math.min(A[i].y, B[j].y) - 18, B[j].x, B[j].y);
+          ctx.quadraticCurveTo((A[i].x + B[j].x) / 2, Math.min(A[i].y, B[j].y) - 20, B[j].x, B[j].y);
           ctx.stroke();
         }
       }

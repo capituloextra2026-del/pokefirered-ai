@@ -165,6 +165,8 @@ DEFAULT_WEIGHTS: Dict[str, float] = {
     "story_pokedex": 20.0,
     "story_boots": 10.0,
     "story_money": 0.002,
+    "save_game": 8.0,
+    "save_cooldown_s": 120.0,
     # Pokémon, XP & Captura
     "mon_seen": 3.0,
     "mon_seen_global": 5.0,
@@ -212,6 +214,8 @@ class RewardTracker:
     last_pos: Tuple[int, int, int, int] = (-1, -1, -1, -1)
     stuck_steps: int = 0
     last_dialog: int = 0
+    last_save_counter: int = 0
+    steps_since_save: int = 99999
     last_enemy_hp: int = 0
     last_hp_ratio: float = 1.0
     last_alive: int = 0
@@ -236,6 +240,8 @@ class RewardTracker:
         self.last_pos = pos
         self.stuck_steps = 0
         self.last_dialog = obs["dialog_active"]
+        self.last_save_counter = obs.get("menu_state", 0)
+        self.steps_since_save = 99999
         self.max_party_count = obs["party_count"]
         self.party_levels = [p["level"] for p in obs["party"]]
         for p in obs["party"]:
@@ -306,6 +312,8 @@ class RewardTracker:
             else:
                 parts["dialog"] += max(-0.60, w["dialog_repeat"] * (cnt - 1))
         self.last_dialog = obs["dialog_active"]
+        self.last_save_counter = obs.get("menu_state", 0)
+        self.steps_since_save = 99999
 
         # 4. Anti-travamento e anti-oscilação A-B-A-B
         self.recent_pos.append(pos)
@@ -340,6 +348,15 @@ class RewardTracker:
         if obs["money"] > self.max_money:
             parts["story"] += min(5.0, (obs["money"] - self.max_money) * w["story_money"])
             self.max_money = obs["money"]
+
+        # 6b. Salvar o jogo (1x a cada save_cooldown_s segundos de jogo; 1 passo ≈ 0.4s)
+        self.steps_since_save += 1
+        cur_save = obs.get("menu_state", 0)
+        if cur_save != self.last_save_counter:
+            self.last_save_counter = cur_save
+            if (self.steps_since_save * 0.4) >= w.get("save_cooldown_s", 120.0):
+                parts["story"] += w.get("save_game", 8.0)
+                self.steps_since_save = 0
 
         # 7. Monstros encontrados, capturados, novos capturados, EXP e Level Up progressivo
         if obs["in_battle"] and obs["enemy_species"] > 0:
