@@ -149,9 +149,26 @@ def exp_curve_info(species: int, level: int, exp: int) -> dict:
     }
 
 
+DEFAULT_WEIGHTS: Dict[str, float] = {
+    "tile_new": 0.25,
+    "tile_global": 0.35,
+    "tile_revisit": -0.015,
+    "map_new": 2.5,
+    "map_global": 6.0,
+    "waypoint": 0.35,
+    "dialog_new": 0.50,
+    "dialog_repeat": -0.15,
+    "battle_dmg": 2.5,
+    "battle_ko": 4.0,
+    "step_pen": -0.01,
+    "stuck_pen": -0.05,
+}
+
+
 @dataclass
 class RewardTracker:
     stage: int = 1
+    weights: Dict[str, float] = field(default_factory=lambda: dict(DEFAULT_WEIGHTS))
     visited_tiles: Set[Tuple[int, int, int, int]] = field(default_factory=set)
     visited_maps: Set[Tuple[int, int]] = field(default_factory=set)
     global_tile_visits: Dict[Tuple[int, int, int, int], int] = field(default_factory=dict)
@@ -212,6 +229,7 @@ class RewardTracker:
 
     def compute(self, obs: dict) -> Tuple[float, Dict[str, float], bool]:
         """Retorna (recompensa_total, breakdown_por_parte, atingiu_meta)."""
+        w = self.weights
         parts = {
             "explore": 0.0,
             "waypoint": 0.0,
@@ -222,7 +240,7 @@ class RewardTracker:
             "exp_lvl": 0.0,
             "hp_heal": 0.0,
             "badge": 0.0,
-            "step_pen": -0.01,
+            "step_pen": w["step_pen"],
             "stuck_pen": 0.0,
         }
         cur_map = (obs["map_group"], obs["map_num"])
@@ -234,17 +252,14 @@ class RewardTracker:
             self.visited_tiles.add(pos)
             g_cnt = self.global_tile_visits.get(pos, 0) + 1
             self.global_tile_visits[pos] = g_cnt
-            # Tile inédito no episódio (+0.25) + bônus de fronteira global (+0.35 / sqrt(visitas)), escalado pela área
-            parts["explore"] += (0.25 + (0.35 / (g_cnt ** 0.5))) * area_mult
+            parts["explore"] += (w["tile_new"] + (w["tile_global"] / (g_cnt ** 0.5))) * area_mult
         elif pos != self.last_pos and not obs["in_battle"] and not obs["dialog_active"]:
-            # Pisar em tile já visitado no mesmo episódio tem leve penalidade
-            parts["explore"] -= 0.015
+            parts["explore"] += w["tile_revisit"]
         if cur_map not in self.visited_maps:
             self.visited_maps.add(cur_map)
             gm_cnt = self.global_map_visits.get(cur_map, 0) + 1
             self.global_map_visits[cur_map] = gm_cnt
-            # Novo lugar no episódio (+2.5) + descoberta global decrescente (+6.0 / sqrt(visitas)), escalado pela área
-            parts["explore"] += (2.5 + (6.0 / (gm_cnt ** 0.5))) * area_mult
+            parts["explore"] += (w["map_new"] + (w["map_global"] / (gm_cnt ** 0.5))) * area_mult
 
         # 2. Waypoint shaping (high-water mark: só pontua ao bater recorde de proximidade)
         wp = MAP_WAYPOINTS.get(cur_map)
@@ -256,7 +271,7 @@ class RewardTracker:
             if prev_best is None:
                 self.best_dist_by_map[cur_map] = dist
             elif dist < prev_best:
-                parts["waypoint"] += 0.35 * (prev_best - dist) * area_mult
+                parts["waypoint"] += w["waypoint"] * (prev_best - dist) * area_mult
                 self.best_dist_by_map[cur_map] = dist
 
         # 3. Interação produtiva com NPCs/objetos (1x positiva; repetir no mesmo tile perde pontos!)
@@ -266,9 +281,9 @@ class RewardTracker:
             if cnt == 1:
                 gt_cnt = self.global_talked_tiles.get(pos, 0) + 1
                 self.global_talked_tiles[pos] = gt_cnt
-                parts["dialog"] += 0.50 + (1.0 / (gt_cnt ** 0.5))
+                parts["dialog"] += w["dialog_new"] + (1.0 / (gt_cnt ** 0.5))
             else:
-                parts["dialog"] -= min(0.60, 0.15 * (cnt - 1))
+                parts["dialog"] += max(-0.60, w["dialog_repeat"] * (cnt - 1))
         self.last_dialog = obs["dialog_active"]
 
         # 4. Anti-travamento e anti-oscilação A-B-A-B
@@ -278,12 +293,12 @@ class RewardTracker:
         if pos == self.last_pos and not obs["in_battle"] and not obs["dialog_active"]:
             self.stuck_steps += 1
             if self.stuck_steps >= 8:
-                parts["stuck_pen"] -= 0.05
+                parts["stuck_pen"] += w["stuck_pen"]
         else:
             self.stuck_steps = 0
             self.last_pos = pos
             if len(self.recent_pos) == 10 and len(set(self.recent_pos)) <= 2 and not obs["in_battle"]:
-                parts["stuck_pen"] -= 0.04
+                parts["stuck_pen"] += w["stuck_pen"] * 0.8
 
         # 5. Marcos do estágio
         cfg = STAGES.get(self.stage, STAGES[1])

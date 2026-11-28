@@ -22,6 +22,7 @@ class DashboardState:
         self.save_requested = False
         self.resize_queue = []
         self.max_steps = 400
+        self.reward_weights = {}
         self.frame_b64 = ""
         self.payload: Dict[str, Any] = {
             "stage": 1,
@@ -124,6 +125,12 @@ def start_dashboard_server(state: DashboardState, host: str = "127.0.0.1", port:
                         state.follow_best = True
                     if "max_steps" in cmd:
                         state.max_steps = max(20, min(10000, int(cmd["max_steps"])))
+                    if "reward_weights" in cmd and isinstance(cmd["reward_weights"], dict):
+                        for k, v in cmd["reward_weights"].items():
+                            try:
+                                state.reward_weights[str(k)] = float(v)
+                            except (TypeError, ValueError):
+                                pass
                 self._send(200, b'{"ok":true}', "application/json")
             else:
                 self._send(404, b"Not Found", "text/plain")

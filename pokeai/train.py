@@ -11,7 +11,7 @@ from .dashboard.server import DashboardState, start_dashboard_server
 from .env import FireRedEnv
 from .policy import ACTION_NAMES, FireRedPolicy
 from .ppo import PPOTrainer, compute_gae
-from .rewards import STAGES, exp_curve_info, map_label
+from .rewards import DEFAULT_WEIGHTS, STAGES, exp_curve_info, map_label
 from .vecenv import VecFireRedEnv
 
 
@@ -49,6 +49,8 @@ def run_showcase_loop(
                 time.sleep(0.1)
                 continue
             env.max_steps = dash.max_steps
+            if dash.reward_weights:
+                env.tracker.weights.update(dash.reward_weights)
             ft = torch.as_tensor(frames[None], dtype=torch.float32, device=device)
             st = torch.as_tensor(state[None], dtype=torch.float32, device=device)
             action, _, _, acts = policy.act(ft, st, deterministic=dash.deterministic, capture=True)
@@ -150,6 +152,7 @@ def main():
 
     dash = DashboardState()
     dash.max_steps = stage_cfg["max_steps"]
+    dash.reward_weights = dict(DEFAULT_WEIGHTS)
     dash.update_payload(stage=args.stage, stage_name=stage_cfg["name"], device=dev_label)
     srv = start_dashboard_server(dash, port=args.port)
     print(f"[pokeai] Painel web ativo em http://127.0.0.1:{args.port} | device={dev_label}")
@@ -178,6 +181,8 @@ def main():
                 continue
             for _e in vec.envs:
                 _e.max_steps = dash.max_steps
+                if dash.reward_weights:
+                    _e.tracker.weights.update(dash.reward_weights)
 
             buf_f = np.zeros((T, N, 4, 80, 120), dtype=np.float32)
             buf_s = np.zeros((T, N, states.shape[1]), dtype=np.float32)

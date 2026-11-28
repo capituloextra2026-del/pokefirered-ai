@@ -126,6 +126,14 @@
     <div class="card"><h2><span>Mapa de Exploração (Mapa Atual)</span><span><span style="color:var(--warn)">● NPC</span> &nbsp;<span style="color:var(--purple)">● Item</span> &nbsp;<span style="color:var(--accent)">■ Agente</span></span></h2><canvas id="ch-map" class="chart"></canvas></div>
   </div>
 
+  <div class="card" style="margin-bottom:12px">
+    <h2>
+      <span>Ajuste Ao Vivo — Tempo de Episódio & Pesos das Variáveis de Pontuação</span>
+      <button class="primary" onclick="applyAllWeights()">Aplicar Tudo Ao Vivo</button>
+    </h2>
+    <div id="weights-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px;font-family:Consolas,monospace;font-size:11.5px"></div>
+  </div>
+
   <div class="card">
     <h2><span>Ranking dos Ambientes em Paralelo</span><span style="color:var(--muted)">Ordenado por retorno</span></h2>
     <table>
@@ -161,6 +169,24 @@ function toggleDet() { curDet = !curDet; sendCtrl({deterministic: curDet}); }
 function applyMaxSteps() {
   const v = parseInt(document.getElementById("inp-maxsteps").value, 10);
   if (v >= 20) sendCtrl({max_steps: v});
+}
+const WEIGHT_FIELDS = [
+  ["tile_new","Tile novo",0.25],["tile_global","Bônus global tile",0.35],["tile_revisit","Tile repetido",-0.015],
+  ["map_new","Novo mapa",2.5],["map_global","Descoberta área",6.0],["waypoint","Waypoint saída",0.35],
+  ["dialog_new","Novo NPC/obj",0.5],["dialog_repeat","Item/NPC repetido",-0.15],["battle_dmg","Dano batalha",2.5],
+  ["battle_ko","Nocaute (KO)",4.0],["step_pen","Custo/passo",-0.01],["stuck_pen","Travado/loop",-0.05]
+];
+document.getElementById("weights-grid").innerHTML = WEIGHT_FIELDS.map(([k, lbl, defv]) =>
+  `<label style="display:flex;justify-content:space-between;align-items:center;gap:6px;background:#080e1c;border:1px solid #1e293b;border-radius:6px;padding:4px 8px">
+    <span style="color:var(--muted)">${lbl}</span>
+    <input id="w-${k}" type="number" step="0.01" value="${defv}" style="width:62px;background:#0f172a;color:var(--fg);border:1px solid #334155;border-radius:4px;padding:2px 4px;font-family:Consolas,monospace" />
+  </label>`
+).join("");
+function applyAllWeights() {
+  const rw = {};
+  WEIGHT_FIELDS.forEach(([k]) => { rw[k] = parseFloat(document.getElementById("w-" + k).value) || 0; });
+  const ms = parseInt(document.getElementById("inp-maxsteps").value, 10);
+  sendCtrl({ max_steps: ms >= 20 ? ms : 400, reward_weights: rw });
 }
 
 function drawNN(acts) {
