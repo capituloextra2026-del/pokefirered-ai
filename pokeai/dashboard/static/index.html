@@ -99,6 +99,14 @@
         <span id="nn-controls" style="display:flex;align-items:center;gap:5px;font-family:Consolas,monospace;flex-wrap:wrap"></span>
       </h2>
       <canvas id="nn"></canvas>
+      <div style="display:flex;flex-wrap:wrap;gap:10px;font-size:11px;color:var(--muted);margin:-4px 0 8px 0;font-family:Consolas,monospace">
+        <span><span style="color:#38bdf8">●</span> Estado (RAM)</span>
+        <span><span style="color:#a855f7">●</span> CNN (Visão)</span>
+        <span><span style="color:#22c55e">●</span>→<span style="color:#f59e0b">●</span> Profundidade MLP</span>
+        <span><span style="color:#ef4444">●</span> Ação Escolhida</span>
+        <span><span style="color:#38bdf8">—</span> Fluxo</span>
+        <span><span style="color:#c084fc">⌒</span> Atalho DenseNet</span>
+      </div>
       <div id="prob-bars"></div>
     </div>
 
@@ -257,21 +265,29 @@ function drawNN(acts) {
       }
     }
   }
+  const mlpPalette = [[34,197,94],[20,184,166],[234,179,8],[249,115,22],[236,72,153],[244,63,94]];
+  const maxProbIdx = (acts.probs || []).reduce((bi, v, i, a) => v > (a[bi] ?? -1) ? i : bi, 0);
   coords.forEach((pts, li) => {
-    ctx.fillStyle = "#94a3b8"; ctx.font = "bold 11px Segoe UI, sans-serif"; ctx.textAlign = "center";
+    const isOut = li === layers.length - 1;
+    const rgb = li === 0 ? [56,189,248] : li === 1 ? [168,85,247] : isOut ? [239,68,68] : mlpPalette[(li - 2) % mlpPalette.length];
+    ctx.fillStyle = `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`; ctx.font = "bold 11px Segoe UI, sans-serif"; ctx.textAlign = "center";
     ctx.fillText(layers[li].name, xs[li], 15);
     pts.forEach((p, i) => {
       const mag = Math.min(1, Math.abs(p.v));
-      ctx.fillStyle = p.v >= 0 ? `rgba(34,197,94,${0.25 + 0.75*mag})` : `rgba(239,68,68,${0.25 + 0.75*mag})`;
-      ctx.beginPath(); ctx.arc(p.x, p.y, 5, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = mag > 0.5 ? "#e2e8f0" : "#1e293b"; ctx.lineWidth = 1.2; ctx.stroke();
+      const isWinner = isOut && i === maxProbIdx;
+      ctx.fillStyle = isOut && !isWinner
+        ? `rgba(148,163,184,${0.25 + 0.65*mag})`
+        : `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${0.22 + 0.78*mag})`;
+      ctx.beginPath(); ctx.arc(p.x, p.y, isWinner ? 6.5 : 4.8, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = isWinner ? "#ffffff" : (mag > 0.55 ? "#e2e8f0" : "#1e293b");
+      ctx.lineWidth = isWinner ? 2 : 1.1; ctx.stroke();
       ctx.font = "11px Consolas, monospace";
       if (li === 0 && INPUT_LABELS[i]) {
         ctx.fillStyle = "#94a3b8"; ctx.textAlign = "right";
         ctx.fillText(INPUT_LABELS[i], p.x - 10, p.y + 4);
       }
-      if (li === layers.length - 1 && ACTIONS[i]) {
-        ctx.fillStyle = "#f1f5f9"; ctx.textAlign = "left";
+      if (isOut && ACTIONS[i]) {
+        ctx.fillStyle = isWinner ? "#ffffff" : "#94a3b8"; ctx.textAlign = "left";
         ctx.fillText(ACTIONS[i], p.x + 10, p.y + 4);
       }
     });
