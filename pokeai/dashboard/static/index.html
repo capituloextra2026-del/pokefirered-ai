@@ -580,7 +580,7 @@ function render(d) {
     : "—";
   document.getElementById("g-bag").textContent = `Bolas:${g.pokeballs ?? 0} | Poç:${g.potions ?? 0} | Curas:${g.heals ?? 0} | HMs:${g.hm_count ?? 0}`;
   document.getElementById("g-badges").textContent = `${g.badges ?? 0} | ₽${g.money ?? 0}`;
-  document.getElementById("st-battle").textContent = g.in_battle ? "EM BATALHA" : "Overworld";
+  document.getElementById("st-battle").textContent = g.in_battle ? "EM BATALHA" : (g.dialog_active ? "DIÁLOGO" : (g.menu_open ? "MENU ABERTO" : "Overworld"));
   document.getElementById("g-dex").textContent = `${g.dex_seen ?? d.species_seen ?? 0} vistos | ${g.dex_caught ?? d.species_caught ?? 0} capt.`;
   const party = g.party || [];
   document.getElementById("g-party").innerHTML = party.length

@@ -121,6 +121,8 @@ def run_showcase_loop(
                     "badges": bin(obs["badges"]).count("1"),
                     "money": obs["money"],
                     "in_battle": obs["in_battle"],
+                    "dialog_active": obs["dialog_active"],
+                    "menu_open": obs.get("menu_open", 0),
                     "battle_flags": obs.get("battle_flags", 0),
                     "battle_action_cursor": obs.get("battle_action_cursor", 0),
                     "battle_move_cursor": obs.get("battle_move_cursor", 0),

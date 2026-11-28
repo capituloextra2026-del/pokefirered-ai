@@ -182,6 +182,7 @@ def parse_obs(raw: bytes) -> dict:
         "dialog_active": dialog_active,
         "menu_state": menu_state,
         "player_free": player_free,
+        "menu_open": 1 if (not in_battle and not dialog_active and not player_free) else 0,
         "badges": badges,
         "money": money,
         "party_count": party_count,

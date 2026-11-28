@@ -191,9 +191,10 @@ def encode_state_vector(obs: dict, ctx: Optional[dict] = None) -> np.ndarray:
     v[106] = 1.0 if (km & (1 << 4)) else 0.0  # Silph Scope
     v[107] = 1.0 if (km & (1 << 5)) else 0.0  # S.S. Ticket
 
-    # --- 5. story_flags bits 8..23 [108..123] ---
-    for i in range(16):
+    # --- 5. story_flags bits 8..22 [108..122] + menu_open [123] ---
+    for i in range(15):
         v[108 + i] = 1.0 if (fb & (1 << (8 + i))) else 0.0
+    v[123] = float(obs.get("menu_open", 1 if (not obs["in_battle"] and not obs["dialog_active"] and not obs["player_free"]) else 0))
 
     # --- 6. temporal_mem [124..127] ---
     if ctx:
