@@ -75,6 +75,16 @@ def test_rewards_stage1_milestones_and_anti_exploit():
     _, pexit, _ = tr.compute(_fake_obs(0, 0, 0, 0, party_count=0))
     assert pexit["stuck_pen"] <= -50.0 and tr.exited_game
 
+    tr_pp = RewardTracker(stage=1)
+    tr_pp.reset(_fake_obs(*MAP_BEDROOM_2F, 3, 3))
+    seq = [MAP_HOUSE_1F, MAP_BEDROOM_2F, MAP_HOUSE_1F, MAP_BEDROOM_2F, MAP_HOUSE_1F]
+    for i, mp in enumerate(seq):
+        _, ppp, _ = tr_pp.compute(_fake_obs(*mp, 3, 3))
+        if i < 4:
+            assert ppp["stuck_pen"] == 0.0
+        else:
+            assert ppp["stuck_pen"] <= -2.0
+
 
 def test_gae_reference():
     rewards = np.array([[1.0], [1.0]], dtype=np.float32)

@@ -193,6 +193,7 @@ DEFAULT_WEIGHTS: Dict[str, float] = {
     "faint_pen": -3.0,
     "blackout_pen": -10.0,
     "exit_game_pen": -50.0,
+    "map_pingpong_pen": -2.0,
     "badge_gain": 50.0,
     "step_pen": -0.001,
     "stuck_pen": -0.03,
@@ -259,6 +260,7 @@ class RewardTracker:
     map_stay_steps: int = 0
     best_dist_by_map: Dict[Tuple[int, int], int] = field(default_factory=dict)
     recent_pos: List[Tuple[int, int, int, int]] = field(default_factory=list)
+    recent_maps: List[Tuple[int, int]] = field(default_factory=list)
     party_levels: List[int] = field(default_factory=list)
     max_exp_sum: int = 0
     max_badges: int = 0
@@ -292,6 +294,7 @@ class RewardTracker:
         self.best_dist_by_map.clear()
         self.recent_pos.clear()
         cur_map = (obs["map_group"], obs["map_num"])
+        self.recent_maps = [cur_map]
         if cur_map != self.cur_map_id:
             self.cur_map_id = cur_map
             self.map_stay_steps = 0
@@ -343,6 +346,19 @@ class RewardTracker:
         if cur_map != self.cur_map_id:
             self.cur_map_id = cur_map
             self.map_stay_steps = 0
+            if cur_map != (0, 0):
+                self.recent_maps.append(cur_map)
+                if len(self.recent_maps) > 20:
+                    self.recent_maps.pop(0)
+                seen_pair = set()
+                run_len = 0
+                for m in reversed(self.recent_maps):
+                    if m not in seen_pair and len(seen_pair) >= 2:
+                        break
+                    seen_pair.add(m)
+                    run_len += 1
+                if run_len > 5:
+                    parts["stuck_pen"] += w.get("map_pingpong_pen", -2.0) * min(6, run_len - 5)
         elif not obs["in_battle"]:
             self.map_stay_steps += 1
         pos = (obs["map_group"], obs["map_num"], obs["x"], obs["y"])
