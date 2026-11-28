@@ -210,6 +210,16 @@ DEFAULT_WEIGHTS: Dict[str, float] = {
     "layer_cost_3": 0.0,
     "layer_cost_4": 0.0,
     "layer_cost_5": 0.0,
+    # Custo/bônus variável individual por ação (0=NADA,1=A,2=B,3=START,4=↑,5=↓,6=←,7=→,8=SELECT)
+    "act_cost_0": 0.0,
+    "act_cost_1": 0.0,
+    "act_cost_2": 0.0,
+    "act_cost_3": 0.0,
+    "act_cost_4": 0.0,
+    "act_cost_5": 0.0,
+    "act_cost_6": 0.0,
+    "act_cost_7": 0.0,
+    "act_cost_8": 0.0,
 }
 
 
@@ -307,7 +317,7 @@ class RewardTracker:
             "exp_lvl": 0.0,
             "hp_heal": 0.0,
             "badge": 0.0,
-            "step_pen": w["step_pen"],
+            "step_pen": w["step_pen"] + (w.get(f"act_cost_{action}", 0.0) if 0 <= action < 9 else 0.0),
             "stuck_pen": 0.0,
             "wall": 0.0,
         }

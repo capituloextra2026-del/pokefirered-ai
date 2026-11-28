@@ -397,6 +397,11 @@ const WEIGHT_GROUPS = [
   { title: "Custo Variável por Fileira Ativa", color: "#f43f5e", fields: [
     ["layer_cost_0","Custo MLP1",0.0],["layer_cost_1","Custo MLP2",0.0],["layer_cost_2","Custo MLP3",0.0],
     ["layer_cost_3","Custo MLP4",0.0],["layer_cost_4","Custo MLP5",0.0],["layer_cost_5","Custo MLP6",0.0]
+  ]},
+  { title: "Custo Variável por Ação", color: "#f59e0b", fields: [
+    ["act_cost_0","NADA",0.0],["act_cost_1","Botão A",0.0],["act_cost_2","Botão B",0.0],
+    ["act_cost_3","START",0.0],["act_cost_4","Cima ↑",0.0],["act_cost_5","Baixo ↓",0.0],
+    ["act_cost_6","Esq. ←",0.0],["act_cost_7","Dir. →",0.0],["act_cost_8","SELECT",0.0]
   ]}
 ];
 const WEIGHT_FIELDS = WEIGHT_GROUPS.flatMap(g => g.fields);
