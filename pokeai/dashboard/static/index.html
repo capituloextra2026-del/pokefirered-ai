@@ -129,6 +129,10 @@
         <span style="margin-left:auto;color:var(--ok)">Neurônios percorridos: <strong id="nn-fired">0 / 0</strong></span>
       </div>
       <div id="prob-bars"></div>
+      <div style="margin-top:8px;padding-top:6px;border-top:1px solid #1e293b">
+        <div style="font-size:10.5px;text-transform:uppercase;letter-spacing:0.6px;color:var(--muted);margin-bottom:4px">Frequência por Camada & Passagens (Média 20)</div>
+        <div id="layer-freq-bars"></div>
+      </div>
     </div>
 
     <div class="card">
@@ -480,12 +484,38 @@ function drawLineChart(id, seriesList, fillFirst) {
 
 const ENV_COLORS = ["#ef4444","#22c55e","#f59e0b","#ec4899","#06b6d4","#a855f7","#84cc16","#f97316","#14b8a6","#e11d48","#6366f1","#eab308"];
 
-function drawScreenOverlay(g, ranking) {
+const TILE_OVERLAY_RGBA = [
+  null,
+  "rgba(239,68,68,0.22)",    // 1: Parede (vermelho translúcido fixo)
+  "rgba(16,185,129,0.42)",   // 2: Porta/Warp (verde esmeralda fixo)
+  "rgba(132,204,22,0.34)",   // 3: Mato alto (lima fixo)
+  "rgba(56,189,248,0.34)",   // 4: Água (azul ciano fixo)
+  "rgba(251,146,60,0.38)",   // 5: Pulo/ledge (laranja fixo)
+  "rgba(245,158,11,0.42)",   // 6: NPC (amarelo ouro fixo)
+  "rgba(192,132,252,0.45)",  // 7: Item (roxo fixo)
+];
+
+function drawScreenOverlay(g, ranking, localGrid) {
   const c = document.getElementById("screen-overlay");
   if (!c) return;
   const ctx = c.getContext("2d");
   ctx.clearRect(0, 0, 240, 160);
   if (!g || g.in_battle) return;
+  // Cor fixa por tipo de tile do jogo sobreposta à visão da tela (11x11 centrado no jogador)
+  if (localGrid && localGrid.length === 121) {
+    for (let dy = -5; dy <= 5; dy++) {
+      for (let dx = -5; dx <= 5; dx++) {
+        const code = localGrid[(dy + 5) * 11 + (dx + 5)] || 0;
+        const fill = TILE_OVERLAY_RGBA[code];
+        if (!fill) continue;
+        const tx = 112 + dx * 16;
+        const ty = 72 + dy * 16;
+        if (tx < -16 || tx > 240 || ty < -16 || ty > 160) continue;
+        ctx.fillStyle = fill;
+        ctx.fillRect(tx, ty, 16, 16);
+      }
+    }
+  }
   const px = g.x ?? 0, py = g.y ?? 0, mapName = g.map_name || "";
   const peers = (ranking || []).filter(r => r.map === mapName);
   peers.forEach(r => {
@@ -642,13 +672,25 @@ function render(d) {
   if (d.activations && d.activations.neurons_fired !== undefined) {
     document.getElementById("nn-fired").textContent = `${d.activations.neurons_fired} / ${d.activations.neurons_total || 0}`;
   }
+  if (d.activations && d.activations.layer_stats) {
+    window._layerHist = window._layerHist || {};
+    const barColors = ["#a855f7","#22c55e","#14b8a6","#eab308","#f97316","#ec4899","#f43f5e"];
+    document.getElementById("layer-freq-bars").innerHTML = d.activations.layer_stats.map((ls, idx) => {
+      const h = (window._layerHist[ls.name] = window._layerHist[ls.name] || []);
+      h.push(ls.fired);
+      if (h.length > 20) h.shift();
+      const avg20 = h.reduce((a, b) => a + b, 0) / h.length;
+      const col = barColors[idx % barColors.length];
+      return `<div class="bar-wrap"><span style="width:44px;color:${col};font-weight:700">${ls.name}</span><div class="bar-bg"><div class="bar-fill" style="width:${Math.min(100, ls.freq).toFixed(1)}%;background:${col}"></div></div><span style="width:128px;text-align:right;color:var(--muted)">${ls.freq.toFixed(0)}% | m20:${avg20.toFixed(0)}</span></div>`;
+    }).join("");
+  }
   drawNN(d.activations || {});
   drawLocalRadar(d.local_grid || []);
 
   const h = d.history || {};
   drawLineChart("ch-ret", [{ color: "#22c55e", data: h.mean_return || [] }], true);
   drawLineChart("ch-loss", [{ color: "#f59e0b", data: h.entropy || [] }, { color: "#f87171", data: h.pg_loss || [] }], false);
-  drawScreenOverlay(g, d.ranking || []);
+  drawScreenOverlay(g, d.ranking || [], d.local_grid || []);
   drawMap(d.explored_points || [], d.entities || [], d.ranking || [], g.map_name || "");
 
   const rk = d.ranking || [];

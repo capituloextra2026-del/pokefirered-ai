@@ -9,9 +9,9 @@ import numpy as np
 from .policy import ACTION_KEYS, NUM_ACTIONS, encode_state_vector
 from .rewards import MAP_PALLET, MAP_WAYPOINTS, STAGES, RewardTracker
 
-# Valores normalizados na grade local 11x11 (canal 4 da CNN):
-# 0=livre(0.18), 1=parede(0.0), 2=porta(0.95), 3=mato(0.45), 4=água(0.28), 5=pulo(0.58), 6=NPC(0.75), 7=item(0.88)
-_GRID_LUT = np.array([0.18, 0.0, 0.95, 0.45, 0.28, 0.58, 0.75, 0.88], dtype=np.float32)
+# Assinatura fixa e espaçada por tipo de tile na grade local 11x11 (canal 4 da CNN):
+# 0=livre(0.12), 1=parede(0.0), 2=porta(0.98), 3=mato(0.38), 4=água(0.52), 5=pulo(0.66), 6=NPC(0.80), 7=item(0.90)
+_GRID_LUT = np.array([0.12, 0.0, 0.98, 0.38, 0.52, 0.66, 0.80, 0.90], dtype=np.float32)
 
 
 def make_visited_map_channel(obs: dict, visited_tiles: set, stage: int) -> np.ndarray:

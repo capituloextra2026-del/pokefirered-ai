@@ -506,6 +506,22 @@ class FireRedPolicy(nn.Module):
             probs = torch.softmax(logits[0], dim=-1).detach().cpu().tolist()
             st12 = [round(float(x), 3) for x in state[0][:12].detach().cpu().tolist()]
             vis_c = max(6, min(28, self.cnn_dim // 10))
+            cnn_fired = int((c[0] > 0.05).float().sum().item())
+            layer_stats = [{
+                "name": "CNN",
+                "fired": cnn_fired,
+                "total": int(self.cnn_dim),
+                "freq": round(100.0 * cnn_fired / max(1, self.cnn_dim), 1),
+            }]
+            for li, dim in enumerate(self.mlp_dims):
+                lf = int(self.last_layer_neurons[0, li].item())
+                lt = int(dim * cycles)
+                layer_stats.append({
+                    "name": f"MLP{li + 1}",
+                    "fired": lf,
+                    "total": lt,
+                    "freq": round(100.0 * lf / max(1, lt), 1),
+                })
             acts = {
                 "input_state": st12,
                 "cnn": _pool_1d(c[0], vis_c),
@@ -517,6 +533,7 @@ class FireRedPolicy(nn.Module):
                 "thought_cycles": cycles,
                 "neurons_fired": int(total_fired[0].item()),
                 "neurons_total": int(sum(self.mlp_dims) * cycles),
+                "layer_stats": layer_stats,
             }
         return logits, value, acts
 
