@@ -347,10 +347,10 @@ class FireRedPolicy(nn.Module):
         for p in self.rnd_target.parameters():
             p.requires_grad = False
         self.rnd_pred = nn.Sequential(nn.Linear(state_dim, 64), nn.ReLU(), nn.Linear(64, 32))
-        # Computação condicional estruturada (Slimmable Soft-Gating 25%/50%/75%/100% por roteador suave)
-        self.budget_head = nn.Linear(cnn_dim + state_dim, 4)
+        # Largura dinâmica contínua (0 até D neurônios, sem limite fixo de tamanho)
+        self.budget_head = nn.Linear(cnn_dim + state_dim, 1)
         nn.init.zeros_(self.budget_head.weight)
-        nn.init.zeros_(self.budget_head.bias)
+        nn.init.constant_(self.budget_head.bias, 1.5)  # começa ~82% aberto preservando pesos
         self.actor = nn.Linear(cum_in, num_actions)
         self.critic = nn.Linear(cum_in, 1)
 
@@ -423,11 +423,11 @@ class FireRedPolicy(nn.Module):
             self.attn_layer = nn.TransformerEncoderLayer(
                 d_model=out_d, nhead=nhead, dim_feedforward=out_d * 2, dropout=0.0, batch_first=True, activation="gelu"
             ).to(dev)
-        b_in, b_out = self.cnn_dim + self.state_dim, 4
+        b_in, b_out = self.cnn_dim + self.state_dim, 1
         if self.budget_head.in_features != b_in or self.budget_head.out_features != b_out:
             nb = nn.Linear(b_in, b_out, device=dev)
             nn.init.zeros_(nb.weight)
-            nn.init.zeros_(nb.bias)
+            nn.init.constant_(nb.bias, 1.5)
             ci = min(b_in, self.budget_head.in_features)
             co = min(b_out, self.budget_head.out_features)
             nb.weight[:co, :ci].copy_(self.budget_head.weight[:co, :ci])
@@ -646,18 +646,10 @@ class FireRedPolicy(nn.Module):
                 tr_fb = torch.tanh(self.trace_proj(trace_vec)) if tk > 0 else 0.0
                 c = torch.relu(c_base + 0.5 * fb + 0.25 * tr_fb)
             feats = [c, state]
-            # Roteador suave Slimmable (25% / 50% / 75% / 100% largura contígua estruturada)
-            r_probs = torch.softmax(self.budget_head(torch.cat([c, state], dim=-1)), dim=-1)  # [B, 4]
-            # Cumulative tail weights: [1.0, p1+p2+p3, p2+p3, p3]
-            q0 = torch.ones((r_probs.shape[0], 1), device=r_probs.device, dtype=r_probs.dtype)
-            q1 = (r_probs[:, 1:4].sum(dim=-1, keepdim=True))
-            q2 = (r_probs[:, 2:4].sum(dim=-1, keepdim=True))
-            q3 = r_probs[:, 3:4]
-            width_frac = 0.25 * (q0 + q1 + q2 + q3).squeeze(-1)
-            r_ent = -(r_probs * torch.log(r_probs + 1e-8)).sum(dim=-1)
-            # Load-balancing loss para evitar Routing Collapse
-            mean_rp = r_probs.mean(dim=0)
-            self.last_router_stats = (width_frac.mean(), r_ent.mean(), ((mean_rp - 0.25) ** 2).sum() * 4.0)
+            # Roteador contínuo 0..100% de 0 até D (ilimitado) com rampa diferenciável
+            alpha = torch.sigmoid(self.budget_head(torch.cat([c, state], dim=-1)))  # [B, 1] em (0, 1)
+            r_ent = -(alpha * torch.log(alpha + 1e-8) + (1.0 - alpha) * torch.log(1.0 - alpha + 1e-8)).squeeze(-1)
+            self.last_router_stats = (alpha.mean(), r_ent.mean(), torch.zeros((), device=alpha.device))
             if cyc == cycles - 1:
                 mlp_acts = []
             for idx, lin in enumerate(self.mlps):
@@ -668,15 +660,10 @@ class FireRedPolicy(nn.Module):
                 else:
                     in_vec = torch.cat(feats, dim=-1)
                 raw_h = lin(in_vec)
-                # Aplica máscara estruturada contígua Slimmable (4 blocos de 25%) com Soft Gating
+                # Máscara contínua diferenciável de 0 até D neurônios (funciona para qualquer largura 0..infinito)
                 D = raw_h.shape[1]
-                b1, b2, b3 = D // 4, D // 2, (3 * D) // 4
-                w_mask = torch.cat([
-                    q0.expand(-1, b1),
-                    q1.expand(-1, b2 - b1),
-                    q2.expand(-1, b3 - b2),
-                    q3.expand(-1, D - b3),
-                ], dim=-1)
+                pos_idx = torch.arange(D, device=raw_h.device, dtype=raw_h.dtype).unsqueeze(0)
+                w_mask = torch.clamp(alpha * float(D) - pos_idx, min=0.0, max=1.0)
                 h = torch.relu(raw_h) * torch.sigmoid(raw_h) * w_mask
                 feats.append(h)
                 last_h = h
