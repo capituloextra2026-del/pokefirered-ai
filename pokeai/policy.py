@@ -108,7 +108,7 @@ class FireRedPolicy(nn.Module):
         if len(self.mlp_dims) <= 1:
             return list(self.mlp_dims)
         dev = self.actor.weight.device
-        self.mlps.pop()
+        self.mlps.pop(len(self.mlps) - 1)
         self.mlp_dims.pop()
         new_last = self.mlp_dims[-1]
         old_last = self.actor.in_features
