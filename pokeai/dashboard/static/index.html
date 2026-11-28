@@ -75,6 +75,11 @@
   .tab-btn.active { background:rgba(56,189,248,0.16); color:var(--cyan); border-color:var(--cyan); }
   .tab-pane { display:none; }
   .tab-pane.active { display:block; }
+  .weights-all #weights-tabs { display:none; }
+  .weights-all #weights-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(250px,1fr)); gap:10px; }
+  .weights-all .tab-pane { display:block !important; }
+  .arch-flow { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:10px; font-family:Consolas,monospace; font-size:11.5px; }
+  .arch-box { background:#080e1c; border:1px solid #1e293b; border-radius:8px; padding:10px; }
   table { width: 100%; border-collapse: collapse; font-family: Consolas, monospace; font-size: 12px; }
   th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid #1b2540; }
   th { color: var(--muted); font-size: 11px; text-transform: uppercase; }
@@ -259,13 +264,46 @@
     </div>
   </div>
 
-  <div class="card" style="margin-bottom:12px">
+  <div class="card weights-all" id="weights-card" style="margin-bottom:12px">
     <h2>
-      <span>Ajuste Ao Vivo — Pesos, Recompensas & Custos (Salva & Recarrega Automaticamente)</span>
-      <button class="primary" onclick="applyAllWeights()">Aplicar & Salvar Tudo Ao Vivo</button>
+      <span>Ajuste Ao Vivo — Todos os Pesos Organizados & Editáveis (Auto-Save)</span>
+      <span style="display:flex;gap:6px;align-items:center">
+        <button onclick="toggleWeightsView(this)" title="Alternar entre Ver Tudo e Abas">Modo: Tudo</button>
+        <button class="primary" onclick="applyAllWeights()">Aplicar & Salvar Tudo Ao Vivo</button>
+      </span>
     </h2>
     <div id="weights-tabs" class="tab-bar"></div>
     <div id="weights-grid"></div>
+  </div>
+
+  <div class="card" style="margin-bottom:12px">
+    <h2><span>Visão Completa da Arquitetura Híbrida (3 Camadas + PPO + Transformer)</span><span style="color:var(--ok);font-size:11px">● Ativo</span></h2>
+    <div class="arch-flow">
+      <div class="arch-box" style="border-left:3px solid #facc15">
+        <div style="color:#facc15;font-weight:700;margin-bottom:4px">1. ESTRATÉGIA (REWARD MACHINE)</div>
+        <div>Subobjetivo: <strong id="arch-rm">—</strong></div>
+        <div>Go-Explore: <strong id="arch-ge">0 células</strong></div>
+        <div style="color:var(--muted);margin-top:4px">Flags RAM + Cutscenes + 1º Pokémon</div>
+      </div>
+      <div class="arch-box" style="border-left:3px solid #38bdf8">
+        <div style="color:#38bdf8;font-weight:700;margin-bottom:4px">2. NAVEGAÇÃO (GRAFO + A* + IAM)</div>
+        <div>Híbrido A*: <strong id="arch-hyb">ON (35%)</strong></div>
+        <div>Action Mask: <strong id="arch-iam">ON</strong></div>
+        <div style="color:var(--muted);margin-top:4px">Grafo Topológico + Frontier 11×11</div>
+      </div>
+      <div class="arch-box" style="border-left:3px solid #a855f7">
+        <div style="color:#a855f7;font-weight:700;margin-bottom:4px">3. NEURAL (CNN + TRANSFORMER)</div>
+        <div>Rede: <strong id="arch-nn">—</strong></div>
+        <div>Ciclos / Mem: <strong id="arch-mem">—</strong></div>
+        <div style="color:var(--muted);margin-top:4px">5ch CNN + Self-Attn + DenseNet L→1</div>
+      </div>
+      <div class="arch-box" style="border-left:3px solid #22c55e">
+        <div style="color:#22c55e;font-weight:700;margin-bottom:4px">4. OTIMIZAÇÃO (PPO + PPG + SIL)</div>
+        <div>Symlog / RND / SIL: <strong id="arch-ppo">—</strong></div>
+        <div>ExpVar / Grad: <strong id="arch-ev">—</strong></div>
+        <div style="color:var(--muted);margin-top:4px">World Model Aux + Phasic KL</div>
+      </div>
+    </div>
   </div>
 
   <div class="card">
@@ -449,13 +487,20 @@ document.getElementById("weights-tabs").innerHTML = WEIGHT_GROUPS.map((g, idx) =
 ).join("");
 document.getElementById("weights-grid").innerHTML = WEIGHT_GROUPS.map((g, idx) =>
   `<div class="tab-pane ${idx === 0 ? 'active' : ''}" data-wtab="${idx}" style="background:#080e1c;border:1px solid #1e293b;border-radius:8px;padding:10px">
-    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px">${g.fields.map(([k, lbl, defv]) =>
+    <div style="font-weight:700;color:${g.color};margin-bottom:6px;text-transform:uppercase;font-size:11px">${g.title}</div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(175px,1fr));gap:6px">${g.fields.map(([k, lbl, defv]) =>
       `<label style="display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:11.5px;font-family:Consolas,monospace">
         <span style="color:var(--muted)">${lbl}</span>
-        <input id="w-${k}" type="number" step="0.01" value="${defv}" style="width:72px;background:#0f172a;color:var(--fg);border:1px solid #334155;border-radius:4px;padding:3px 6px;font-family:Consolas,monospace" />
+        <input id="w-${k}" type="number" step="0.01" value="${defv}" style="width:66px;background:#0f172a;color:var(--fg);border:1px solid #334155;border-radius:4px;padding:3px 5px;font-family:Consolas,monospace" />
       </label>`).join("")}</div>
   </div>`
 ).join("");
+function toggleWeightsView(btn) {
+  const card = document.getElementById("weights-card");
+  if (!card) return;
+  const all = card.classList.toggle("weights-all");
+  if (btn) btn.textContent = all ? "Modo: Tudo" : "Modo: Abas";
+}
 function switchWeightTab(idx, btn) {
   document.querySelectorAll("#weights-tabs .tab-btn").forEach(b => b.classList.remove("active"));
   document.querySelectorAll("#weights-grid .tab-pane").forEach(p => p.classList.remove("active"));
@@ -831,6 +876,19 @@ function render(d) {
   document.getElementById("g-map").textContent = `${g.map_name || "—"} [${conns}]${overTag}`;
   const rmEl = document.getElementById("g-rm");
   if (rmEl) rmEl.textContent = `${g.rm_goal || "—"} (GoExp: ${d.go_cells ?? 0})`;
+  const evs = d.env_vars || {};
+  const arm = document.getElementById("arch-rm"); if (arm) arm.textContent = g.rm_goal || "—";
+  const age = document.getElementById("arch-ge"); if (age) age.textContent = `${d.go_cells ?? 0} células`;
+  const ahy = document.getElementById("arch-hyb"); if (ahy) ahy.textContent = `${evs.use_hybrid !== false ? "ON" : "OFF"} (${Math.round((evs.hybrid_assist ?? 0.35)*100)}%)`;
+  const aia = document.getElementById("arch-iam"); if (aia) aia.textContent = evs.use_action_masking !== false ? "ON" : "OFF";
+  const ann = document.getElementById("arch-nn");
+  if (ann && d.activations) ann.textContent = `CNN:${d.activations.cnn_dim} | ${((d.activations.mlp_dims)||[]).length} MLPs | Attn:${evs.use_transformer !== false ? "ON" : "OFF"}`;
+  const amem = document.getElementById("arch-mem");
+  if (amem && d.activations) amem.textContent = `${d.activations.thought_cycles || 2}x | Mem:${d.activations.mem_k ?? 32}c`;
+  const appo = document.getElementById("arch-ppo");
+  if (appo) appo.textContent = `${evs.use_symlog !== false ? "Symlog" : "Lin"} | RND:${evs.rnd_coef ?? 0.05} | SIL:${evs.sil_coef ?? 0.1}`;
+  const aev = document.getElementById("arch-ev");
+  if (aev) aev.textContent = `${Number(d.explained_var || 0).toFixed(2)} / ${Number(d.grad_norm || 0).toFixed(2)}`;
   document.getElementById("g-pos").textContent = `${g.x ?? 0}, ${g.y ?? 0} (${g.facing || "—"})`;
   const adj = g.adj_names || ["—","—","—","—"];
   document.getElementById("g-adj").textContent = `↑${adj[0]} ↓${adj[1]} ←${adj[2]} →${adj[3]}`;
