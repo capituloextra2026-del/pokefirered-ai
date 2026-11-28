@@ -378,6 +378,10 @@ const WEIGHT_GROUPS = [
   { title: "Valores Raio 5 Blocos (XY + Colisão)", color: "#38bdf8", fields: [
     ["tile_val_0","Livre",0.12],["tile_val_1","Parede/Col.",0.0],["tile_val_2","Porta/Warp",0.98],["tile_val_3","Mato alto",0.38],
     ["tile_val_4","Água",0.52],["tile_val_5","Pulo/Ledge",0.66],["tile_val_6","NPC",0.80],["tile_val_7","Item chão",0.90]
+  ]},
+  { title: "Custo Variável por Fileira Ativa", color: "#f43f5e", fields: [
+    ["layer_cost_0","Custo MLP1",0.0],["layer_cost_1","Custo MLP2",0.0],["layer_cost_2","Custo MLP3",0.0],
+    ["layer_cost_3","Custo MLP4",0.0],["layer_cost_4","Custo MLP5",0.0],["layer_cost_5","Custo MLP6",0.0]
   ]}
 ];
 const WEIGHT_FIELDS = WEIGHT_GROUPS.flatMap(g => g.fields);

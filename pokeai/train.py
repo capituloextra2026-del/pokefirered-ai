@@ -73,11 +73,12 @@ def run_showcase_loop(
                     lmult = float(dash.reward_weights.get("layer_depth_mult", 0.25))
                     ppn = float(dash.reward_weights.get("pts_per_neuron", 0.00001))
                     t_bonus = float(sum(ln[i] * (1.0 + lmult * i) for i in range(len(ln)))) * ppn
+                    l_cost = float(sum(ln[i] * float(dash.reward_weights.get(f"layer_cost_{i}", 0.0)) for i in range(len(ln))))
                     fired_tot = float(ln.sum())
                 act_i = int(action.item())
                 frames, state, rew, done, info = env.step(act_i, want_rgb=True)
-                rew += t_bonus
-                info["reward_parts"]["neuron"] = round(t_bonus, 5)
+                rew += t_bonus + l_cost
+                info["reward_parts"]["neuron"] = round(t_bonus + l_cost, 5)
                 mlim = float(dash.reward_weights.get("map_stay_limit_s", 45.0))
                 mpen = float(dash.reward_weights.get("map_overstay_per_neuron", -0.00005))
                 if mlim > 0 and mpen != 0.0 and not info["obs"]["in_battle"] and env.tracker.map_stay_steps > mlim * 2.5:
@@ -366,6 +367,9 @@ def main():
                 if ppn != 0.0:
                     w_layers = np.array([1.0 + lmult * i for i in range(ln_batch.shape[1])], dtype=np.float32)
                     rew = rew + (ln_batch @ w_layers) * ppn
+                l_costs = np.array([float(dash.reward_weights.get(f"layer_cost_{i}", 0.0)) for i in range(ln_batch.shape[1])], dtype=np.float32)
+                if np.any(l_costs != 0.0):
+                    rew = rew + (ln_batch @ l_costs)
                 mlim = float(dash.reward_weights.get("map_stay_limit_s", 45.0))
                 mpen = float(dash.reward_weights.get("map_overstay_per_neuron", -0.00005))
                 if mlim > 0 and mpen != 0.0:

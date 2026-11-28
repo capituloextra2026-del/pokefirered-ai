@@ -203,6 +203,13 @@ DEFAULT_WEIGHTS: Dict[str, float] = {
     "tile_val_5": 0.66,
     "tile_val_6": 0.80,
     "tile_val_7": 0.90,
+    # Custo/bônus variável por neurônio ativo em cada fileira MLP (padrão 0.0)
+    "layer_cost_0": 0.0,
+    "layer_cost_1": 0.0,
+    "layer_cost_2": 0.0,
+    "layer_cost_3": 0.0,
+    "layer_cost_4": 0.0,
+    "layer_cost_5": 0.0,
 }
 
 
