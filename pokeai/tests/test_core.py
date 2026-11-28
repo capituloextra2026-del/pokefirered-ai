@@ -12,6 +12,7 @@ from pokeai.policy import (
 )
 from pokeai.ppo import PPOTrainer, compute_gae
 from pokeai.rewards import MAP_BEDROOM_2F, MAP_HOUSE_1F, MAP_PALLET, RewardTracker
+from pokeai.vecenv import VecFireRedEnv
 
 
 def _fake_obs(mg=4, mn=1, x=3, y=3, party_count=0, level=0, hp=20, max_hp=20, exp=0, badges=0,
@@ -84,6 +85,48 @@ def test_rewards_stage1_milestones_and_anti_exploit():
             assert ppp["stuck_pen"] == 0.0
         else:
             assert ppp["stuck_pen"] <= -2.0
+
+
+def test_vecenv_waits_for_best_before_reset():
+    from concurrent.futures import ThreadPoolExecutor
+
+    class _FakeEnv:
+        def __init__(self, done_at, ret):
+            self.done_at = done_at
+            self.ret = ret
+            self.step_count = 0
+            self.ep_return = 0.0
+            self.last_obs = _fake_obs()
+            self.resets = 0
+
+        def reset(self):
+            self.resets += 1
+            self.step_count = 0
+            self.ep_return = 0.0
+            return np.zeros((6, 80, 120), dtype=np.float32), np.zeros(STATE_DIM, dtype=np.float32), self.last_obs
+
+        def step(self, act, want_rgb=False):
+            self.step_count += 1
+            self.ep_return = self.ret
+            d = self.step_count >= self.done_at
+            return np.zeros((6, 80, 120), dtype=np.float32), np.zeros(STATE_DIM, dtype=np.float32), 1.0, d, {"obs": self.last_obs, "reward_parts": {}, "ep_return": self.ep_return, "goal": False}
+
+    vec = VecFireRedEnv.__new__(VecFireRedEnv)
+    vec.envs = [_FakeEnv(1, 5.0), _FakeEnv(3, 25.0)]
+    vec.num_envs = 2
+    vec.pool = ThreadPoolExecutor(max_workers=2)
+    vec.reset()
+
+    _, _, _, d1, inf1 = vec.step(np.array([0, 0]))
+    assert d1[0] == 1.0 and d1[1] == 0.0 and not vec.all_finished()
+    assert vec.envs[0].resets == 1  # env_0 deve esperar a melhor (env_1) encerrar
+
+    _, _, r2, d2, inf2 = vec.step(np.array([0, 0]))
+    assert inf2[0].get("waiting") and r2[0] == 0.0 and not vec.all_finished()
+
+    vec.step(np.array([0, 0]))
+    assert vec.all_finished() and vec.best_finished_idx() == 1
+    vec.pool.shutdown(wait=False)
 
 
 def test_gae_reference():

@@ -333,6 +333,8 @@ def main():
     act_neuron_cnt = np.zeros(len(ACTION_NAMES), dtype=np.int64)
     cur_stage = args.stage
     consecutive_passes = 0
+    best_gen_ret = float("-inf")
+    best_gen_sd = None
 
     try:
         while total_steps < args.total_steps:
@@ -477,9 +479,17 @@ def main():
                 rnd_c = float(dash.env_vars.get("rnd_coef", 0.05))
                 if rnd_c > 0.0:
                     rew = rew + rnd_b * rnd_c
+                for _wi, _inf in enumerate(infos):
+                    if _inf.get("waiting"):
+                        rew[_wi] = 0.0
                 buf_r[t] = rew
                 buf_d[t] = done
                 total_steps += N
+                for _ei_b, _e_b in enumerate(vec.envs):
+                    if _e_b.ep_return > best_gen_ret:
+                        best_gen_ret = _e_b.ep_return
+                        with policy_lock:
+                            best_gen_sd = {k: v.detach().cpu().clone() for k, v in policy.state_dict().items()}
                 for _idx_inf, inf in enumerate(infos):
                     if "episode_end_return" in inf:
                         recent_returns.append(inf["episode_end_return"])
@@ -504,6 +514,23 @@ def main():
                                     print(f"[pokeai] PROMOÇÃO AUTOMÁTICA! Avançou para {nxt_cfg['name']} após {req_pass} aprovações seguidas!")
                         else:
                             consecutive_passes = 0
+
+                if vec.all_finished():
+                    b_idx = vec.best_finished_idx()
+                    b_ret = float(vec.final_returns[b_idx])
+                    b_env = vec.envs[b_idx]
+                    b_mem = b_env.ai_mem.copy()
+                    b_weights = dict(b_env.tracker.weights)
+                    if best_gen_sd is not None:
+                        with policy_lock:
+                            policy.load_state_dict(best_gen_sd)
+                    frames, states, _ = vec.reset()
+                    for _ve in vec.envs:
+                        _ve.ai_mem = b_mem.copy()
+                        _ve.tracker.weights.update(b_weights)
+                    best_gen_ret = float("-inf")
+                    best_gen_sd = None
+                    print(f"[pokeai] Todas as {len(vec.envs)} simulações aguardaram a melhor (env_{b_idx}, ret={b_ret:.2f}) e copiaram seus pesos para a nova geração.")
 
             with torch.no_grad():
                 with policy_lock:
