@@ -412,9 +412,7 @@ class FireRedPolicy(nn.Module):
 
     @torch.no_grad()
     def add_layer(self) -> List[int]:
-        """Adiciona nova fileira conectada a todas as anteriores (preserva 100% da saída atual)."""
-        if len(self.mlp_dims) >= 6:
-            return list(self.mlp_dims)
+        """Adiciona nova fileira conectada a todas as anteriores (preserva 100% da saída atual, sem limite fixo)."""
         dev = self.actor.weight.device
         cum_in = self._total_in()
         d = self.mlp_dims[-1]
