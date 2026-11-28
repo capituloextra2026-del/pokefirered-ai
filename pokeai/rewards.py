@@ -27,6 +27,20 @@ MAP_NAMES: Dict[Tuple[int, int], str] = {
     MAP_PEWTER_GYM: "Ginásio de Pewter",
 }
 
+# Multiplicador progressivo de pontos/XP por área (quanto mais avançada a região, maior o valor)
+AREA_MULTIPLIER: Dict[Tuple[int, int], float] = {
+    MAP_BEDROOM_2F: 1.0,
+    MAP_HOUSE_1F: 1.25,
+    MAP_PALLET: 1.5,
+    MAP_OAK_LAB: 1.8,
+    MAP_ROUTE_1: 2.0,
+    MAP_VIRIDIAN: 2.5,
+    MAP_ROUTE_2: 3.0,
+    MAP_VIRIDIAN_FOREST: 3.5,
+    MAP_PEWTER: 4.0,
+    MAP_PEWTER_GYM: 5.0,
+}
+
 # Pontos de saída/alvo por mapa para shaping de distância (high-water mark, impossível de farmar)
 MAP_WAYPOINTS: Dict[Tuple[int, int], Tuple[int, int]] = {
     MAP_BEDROOM_2F: (10, 2),  # Escada para o 1º andar
@@ -213,14 +227,15 @@ class RewardTracker:
         }
         cur_map = (obs["map_group"], obs["map_num"])
         pos = (obs["map_group"], obs["map_num"], obs["x"], obs["y"])
+        area_mult = AREA_MULTIPLIER.get(cur_map, 1.0 + 0.25 * len(self.visited_maps))
 
         # 1. Exploração de tiles estritamente não repetidos no episódio + bônus global decrescente
         if pos not in self.visited_tiles:
             self.visited_tiles.add(pos)
             g_cnt = self.global_tile_visits.get(pos, 0) + 1
             self.global_tile_visits[pos] = g_cnt
-            # Tile inédito no episódio (+0.25) + bônus de fronteira global (+0.35 / sqrt(visitas))
-            parts["explore"] += 0.25 + (0.35 / (g_cnt ** 0.5))
+            # Tile inédito no episódio (+0.25) + bônus de fronteira global (+0.35 / sqrt(visitas)), escalado pela área
+            parts["explore"] += (0.25 + (0.35 / (g_cnt ** 0.5))) * area_mult
         elif pos != self.last_pos and not obs["in_battle"] and not obs["dialog_active"]:
             # Pisar em tile já visitado no mesmo episódio tem leve penalidade
             parts["explore"] -= 0.015
@@ -228,8 +243,8 @@ class RewardTracker:
             self.visited_maps.add(cur_map)
             gm_cnt = self.global_map_visits.get(cur_map, 0) + 1
             self.global_map_visits[cur_map] = gm_cnt
-            # Novo lugar no episódio (+2.5) + descoberta global decrescente (+6.0 / sqrt(visitas))
-            parts["explore"] += 2.5 + (6.0 / (gm_cnt ** 0.5))
+            # Novo lugar no episódio (+2.5) + descoberta global decrescente (+6.0 / sqrt(visitas)), escalado pela área
+            parts["explore"] += (2.5 + (6.0 / (gm_cnt ** 0.5))) * area_mult
 
         # 2. Waypoint shaping (high-water mark: só pontua ao bater recorde de proximidade)
         wp = MAP_WAYPOINTS.get(cur_map)
@@ -241,7 +256,7 @@ class RewardTracker:
             if prev_best is None:
                 self.best_dist_by_map[cur_map] = dist
             elif dist < prev_best:
-                parts["waypoint"] += 0.35 * (prev_best - dist)
+                parts["waypoint"] += 0.35 * (prev_best - dist) * area_mult
                 self.best_dist_by_map[cur_map] = dist
 
         # 3. Interação produtiva com NPCs/objetos (1x positiva; repetir no mesmo tile perde pontos!)
