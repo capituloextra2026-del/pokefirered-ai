@@ -150,16 +150,37 @@ def exp_curve_info(species: int, level: int, exp: int) -> dict:
 
 
 DEFAULT_WEIGHTS: Dict[str, float] = {
+    # Exploração & Mapas
     "tile_new": 0.25,
     "tile_global": 0.35,
     "tile_revisit": -0.015,
     "map_new": 2.5,
     "map_global": 6.0,
     "waypoint": 0.35,
+    "area_scale": 1.0,
+    # Interações & História
     "dialog_new": 0.50,
+    "dialog_global": 1.0,
     "dialog_repeat": -0.15,
+    "story_pokedex": 20.0,
+    "story_boots": 10.0,
+    "story_money": 0.002,
+    # Pokémon, XP & Captura
+    "mon_seen": 3.0,
+    "mon_seen_global": 5.0,
+    "mon_caught": 12.0,
+    "mon_new_species": 18.0,
+    "exp_gain": 0.02,
+    "lvl_up_base": 5.0,
+    "lvl_up_prog": 0.15,
+    # Batalha, Sobrevivência & Disciplina
     "battle_dmg": 2.5,
     "battle_ko": 4.0,
+    "hp_loss": -0.8,
+    "hp_heal": 1.5,
+    "faint_pen": -3.0,
+    "blackout_pen": -10.0,
+    "badge_gain": 50.0,
     "step_pen": -0.01,
     "stuck_pen": -0.05,
 }
@@ -245,7 +266,7 @@ class RewardTracker:
         }
         cur_map = (obs["map_group"], obs["map_num"])
         pos = (obs["map_group"], obs["map_num"], obs["x"], obs["y"])
-        area_mult = AREA_MULTIPLIER.get(cur_map, 1.0 + 0.25 * len(self.visited_maps))
+        area_mult = 1.0 + (AREA_MULTIPLIER.get(cur_map, 1.0 + 0.25 * len(self.visited_maps)) - 1.0) * w["area_scale"]
 
         # 1. Exploração de tiles estritamente não repetidos no episódio + bônus global decrescente
         if pos not in self.visited_tiles:
@@ -281,7 +302,7 @@ class RewardTracker:
             if cnt == 1:
                 gt_cnt = self.global_talked_tiles.get(pos, 0) + 1
                 self.global_talked_tiles[pos] = gt_cnt
-                parts["dialog"] += w["dialog_new"] + (1.0 / (gt_cnt ** 0.5))
+                parts["dialog"] += w["dialog_new"] + (w["dialog_global"] / (gt_cnt ** 0.5))
             else:
                 parts["dialog"] += max(-0.60, w["dialog_repeat"] * (cnt - 1))
         self.last_dialog = obs["dialog_active"]
@@ -312,12 +333,12 @@ class RewardTracker:
         new_flags = fb & ~self.seen_flags
         if new_flags:
             if new_flags & (1 << 1):  # FLAG_SYS_POKEDEX_GET
-                parts["story"] += 20.0
+                parts["story"] += w["story_pokedex"]
             if new_flags & (1 << 2):  # FLAG_SYS_B_DASH
-                parts["story"] += 10.0
+                parts["story"] += w["story_boots"]
             self.seen_flags |= fb
         if obs["money"] > self.max_money:
-            parts["story"] += min(5.0, (obs["money"] - self.max_money) * 0.002)
+            parts["story"] += min(5.0, (obs["money"] - self.max_money) * w["story_money"])
             self.max_money = obs["money"]
 
         # 7. Monstros encontrados, capturados, novos capturados, EXP e Level Up progressivo
@@ -327,10 +348,10 @@ class RewardTracker:
                 self.seen_species.add(esp)
                 gs_cnt = self.global_seen_species.get(esp, 0) + 1
                 self.global_seen_species[esp] = gs_cnt
-                parts["battle"] += 3.0 + (5.0 / (gs_cnt ** 0.5))
+                parts["battle"] += w["mon_seen"] + (w["mon_seen_global"] / (gs_cnt ** 0.5))
 
         if obs["party_count"] > self.max_party_count:
-            parts["milestone"] += 12.0 * (obs["party_count"] - self.max_party_count)
+            parts["milestone"] += w["mon_caught"] * (obs["party_count"] - self.max_party_count)
             self.max_party_count = obs["party_count"]
 
         for p in obs["party"]:
@@ -339,29 +360,28 @@ class RewardTracker:
                 self.caught_species.add(sp)
                 gc_cnt = self.global_caught_species.get(sp, 0) + 1
                 self.global_caught_species[sp] = gc_cnt
-                parts["milestone"] += 18.0 + (25.0 / (gc_cnt ** 0.5))
+                parts["milestone"] += w["mon_new_species"] + (25.0 / (gc_cnt ** 0.5))
 
         exp_sum = sum(p["exp"] for p in obs["party"])
         if exp_sum > self.max_exp_sum:
-            parts["exp_lvl"] += min(4.0, (exp_sum - self.max_exp_sum) * 0.02)
+            parts["exp_lvl"] += min(4.0, (exp_sum - self.max_exp_sum) * w["exp_gain"])
             self.max_exp_sum = exp_sum
 
-        # Peso progressivo por nível de Pokémon: quanto maior o nível atingido, maior o bônus
         cur_levels = [p["level"] for p in obs["party"]]
         for i, lv in enumerate(cur_levels):
             prev_lv = self.party_levels[i] if i < len(self.party_levels) else lv
             if lv > prev_lv:
                 for reached in range(prev_lv + 1, lv + 1):
-                    parts["exp_lvl"] += 5.0 * (1.0 + 0.15 * reached)
+                    parts["exp_lvl"] += w["lvl_up_base"] * (1.0 + w["lvl_up_prog"] * reached)
         self.party_levels = cur_levels
 
         # 8. Combate: dano líquido + bônus de KO + gestão de HP/cura
         if obs["in_battle"] and obs["enemy_max_hp"] > 0:
             if self.last_enemy_hp > 0 and obs["enemy_hp"] < self.last_enemy_hp:
                 dmg_frac = (self.last_enemy_hp - obs["enemy_hp"]) / float(obs["enemy_max_hp"])
-                parts["battle"] += 2.5 * dmg_frac
+                parts["battle"] += w["battle_dmg"] * dmg_frac
                 if obs["enemy_hp"] == 0:
-                    parts["battle"] += 4.0  # Nocaute (KO)
+                    parts["battle"] += w["battle_ko"]
             self.last_enemy_hp = obs["enemy_hp"]
         else:
             self.last_enemy_hp = 0
@@ -370,20 +390,20 @@ class RewardTracker:
             hp_ratio = _party_hp_ratio(obs)
             alive = _party_alive(obs)
             if hp_ratio < self.last_hp_ratio:
-                parts["hp_heal"] -= 0.8 * (self.last_hp_ratio - hp_ratio)
+                parts["hp_heal"] += w["hp_loss"] * (self.last_hp_ratio - hp_ratio)
             elif hp_ratio > self.last_hp_ratio + 0.25 and self.last_hp_ratio < 0.5:
-                parts["hp_heal"] += 1.5  # Cura útil (não farmável com HP cheio)
+                parts["hp_heal"] += w["hp_heal"]
             if alive < self.last_alive:
-                parts["hp_heal"] -= 3.0 * (self.last_alive - alive)
+                parts["hp_heal"] += w["faint_pen"] * (self.last_alive - alive)
                 if alive == 0:
-                    parts["hp_heal"] -= 10.0  # Derrota total (blackout)
+                    parts["hp_heal"] += w["blackout_pen"]
             self.last_hp_ratio = hp_ratio
             self.last_alive = alive
 
         # 9. Insígnias
         badges = bin(obs["badges"]).count("1")
         if badges > self.max_badges:
-            parts["badge"] += 50.0 * (badges - self.max_badges)
+            parts["badge"] += w["badge_gain"] * (badges - self.max_badges)
             self.max_badges = badges
 
         goal_reached = cur_map in cfg["goal_maps"] or (self.stage == 5 and badges > 0)

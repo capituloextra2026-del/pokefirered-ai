@@ -169,17 +169,36 @@ function applyEpSec() {
   const sec = parseInt(document.getElementById("inp-epsec").value, 10);
   if (sec >= 10) sendCtrl({max_steps: Math.round(sec * 2.5)});
 }
-const WEIGHT_FIELDS = [
-  ["tile_new","Tile novo",0.25],["tile_global","Bônus global tile",0.35],["tile_revisit","Tile repetido",-0.015],
-  ["map_new","Novo mapa",2.5],["map_global","Descoberta área",6.0],["waypoint","Waypoint saída",0.35],
-  ["dialog_new","Novo NPC/obj",0.5],["dialog_repeat","Item/NPC repetido",-0.15],["battle_dmg","Dano batalha",2.5],
-  ["battle_ko","Nocaute (KO)",4.0],["step_pen","Custo/passo",-0.01],["stuck_pen","Travado/loop",-0.05]
+const WEIGHT_GROUPS = [
+  { title: "Exploração & Mapas", color: "var(--cyan)", fields: [
+    ["tile_new","Tile novo",0.25],["tile_global","Fronteira tile",0.35],["tile_revisit","Tile repetido",-0.015],
+    ["map_new","Novo mapa",2.5],["map_global","Descoberta área",6.0],["waypoint","Waypoint saída",0.35],["area_scale","Escala p/ área",1.0]
+  ]},
+  { title: "Interações & História", color: "var(--purple)", fields: [
+    ["dialog_new","Novo NPC/obj",0.5],["dialog_global","Bônus global NPC",1.0],["dialog_repeat","Item/NPC repet.",-0.15],
+    ["story_pokedex","Pokédex",20.0],["story_boots","Tênis Corrida",10.0],["story_money","Dinheiro/₽",0.002]
+  ]},
+  { title: "Pokémon, XP & Captura", color: "var(--ok)", fields: [
+    ["mon_seen","Monstro visto",3.0],["mon_seen_global","Novo visto glob.",5.0],["mon_caught","Capturado",12.0],
+    ["mon_new_species","Espécie nova",18.0],["exp_gain","Ganho EXP",0.02],["lvl_up_base","Lvl Up base",5.0],["lvl_up_prog","Prog. p/ nível",0.15]
+  ]},
+  { title: "Batalha & Disciplina", color: "var(--warn)", fields: [
+    ["battle_dmg","Dano batalha",2.5],["battle_ko","Nocaute (KO)",4.0],["hp_loss","Perda HP",-0.8],["hp_heal","Cura útil",1.5],
+    ["faint_pen","Desmaio",-3.0],["blackout_pen","Blackout",-10.0],["badge_gain","Insígnia",50.0],["step_pen","Custo/passo",-0.01],["stuck_pen","Travado/loop",-0.05]
+  ]}
 ];
-document.getElementById("weights-grid").innerHTML = WEIGHT_FIELDS.map(([k, lbl, defv]) =>
-  `<label style="display:flex;justify-content:space-between;align-items:center;gap:6px;background:#080e1c;border:1px solid #1e293b;border-radius:6px;padding:4px 8px">
-    <span style="color:var(--muted)">${lbl}</span>
-    <input id="w-${k}" type="number" step="0.01" value="${defv}" style="width:62px;background:#0f172a;color:var(--fg);border:1px solid #334155;border-radius:4px;padding:2px 4px;font-family:Consolas,monospace" />
-  </label>`
+const WEIGHT_FIELDS = WEIGHT_GROUPS.flatMap(g => g.fields);
+document.getElementById("weights-grid").style.display = "grid";
+document.getElementById("weights-grid").style.gridTemplateColumns = "repeat(auto-fit,minmax(260px,1fr))";
+document.getElementById("weights-grid").innerHTML = WEIGHT_GROUPS.map(g =>
+  `<div style="background:#080e1c;border:1px solid #1e293b;border-radius:8px;padding:8px">
+    <div style="font-weight:700;color:${g.color};margin-bottom:6px;text-transform:uppercase;font-size:11px">${g.title}</div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px">${g.fields.map(([k, lbl, defv]) =>
+      `<label style="display:flex;justify-content:space-between;align-items:center;gap:4px;font-size:11px">
+        <span style="color:var(--muted)">${lbl}</span>
+        <input id="w-${k}" type="number" step="0.01" value="${defv}" style="width:58px;background:#0f172a;color:var(--fg);border:1px solid #334155;border-radius:4px;padding:2px 4px;font-family:Consolas,monospace" />
+      </label>`).join("")}</div>
+  </div>`
 ).join("");
 function applyAllWeights() {
   const rw = {};
