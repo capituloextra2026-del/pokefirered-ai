@@ -44,7 +44,7 @@
   .bar-bg { flex: 1; height: 9px; background: #0b1222; border-radius: 99px; overflow: hidden; border: 1px solid #1e293b; }
   .bar-fill { height: 100%; background: linear-gradient(90deg, #0284c7, #38bdf8); transition: width 0.08s linear; border-radius: 99px; }
   canvas.chart { width: 100%; height: 155px; display: block; background: #080e1c; border-radius: 8px; border: 1px solid #1e293b; }
-  canvas#nn { width: 100%; height: 245px; display: block; background: #080e1c; border-radius: 8px; border: 1px solid #1e293b; margin-bottom: 10px; }
+  canvas#nn { width: 100%; height: 340px; display: block; background: #080e1c; border-radius: 8px; border: 1px solid #1e293b; margin-bottom: 10px; }
   canvas#local-radar { width: 154px; height: 154px; display: block; background: #080e1c; border-radius: 8px; border: 1px solid #263554; image-rendering: pixelated; }
   .chips { display: flex; flex-wrap: wrap; gap: 4px; font-family: Consolas, monospace; font-size: 11px; }
   .chip { padding: 2px 6px; border-radius: 5px; background: #0b1222; border: 1px solid #1e293b; color: var(--muted); }
@@ -203,7 +203,10 @@
 
 <script>
 const ACTIONS = ["NADA","A","B","START","↑","↓","←","→","SELECT"];
-const INPUT_LABELS = ["MapG","MapN","PosX","PosY","Dir","Bat","Dlg","Livre","Insg","Din","Eqp","Mapa"];
+const INPUT_LABELS = [
+  "MapG","MapN","PosX","PosY","Dir","Bat","Dlg","Livre","Menu","Insg","Din","Eqp",
+  "HP0","Inim","Tile4","Borda","Grd11","Porta","NPC","Front","Golpe","Moch","Dex","Trava"
+];
 let curPaused = false, curDet = false, lastConfigRev = -1;
 
 function flashSaved() {

@@ -504,7 +504,17 @@ class FireRedPolicy(nn.Module):
         acts: Dict = {}
         if capture:
             probs = torch.softmax(logits[0], dim=-1).detach().cpu().tolist()
-            st12 = [round(float(x), 3) for x in state[0][:12].detach().cpu().tolist()]
+            s0 = state[0].detach().cpu()
+            st24 = [
+                float(s0[0]), float(s0[1]), float(s0[2]), float(s0[3]), float(s0[4]),
+                float(s0[5]), float(s0[6]), float(s0[7]), float(s0[123]), float(s0[8]),
+                float(s0[9]), float(s0[10]), float(s0[22]), float(s0[34]),
+                float(s0[44:48].mean()), float(s0[50:54].mean()), float(s0[55]),
+                float(s0[56:58].abs().mean()), float(s0[58:60].abs().mean()),
+                float(s0[62:66].mean()), float(max(s0[82], s0[86], s0[90], s0[94])),
+                float(s0[96:99].mean()), float(s0[99]), float(s0[125]),
+            ]
+            st12 = [round(x, 3) for x in st24]
             vis_c = max(6, min(28, self.cnn_dim // 10))
             cnn_fired = int((c[0] > 0.05).float().sum().item())
             layer_stats = [{
