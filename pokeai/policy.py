@@ -245,12 +245,14 @@ class FireRedPolicy(nn.Module):
         num_actions: int = NUM_ACTIONS,
         cnn_dim: int = 128,
         mlp_dims: Optional[List[int]] = None,
+        thought_cycles: int = 2,
     ):
         super().__init__()
         self.frame_stack = frame_stack
         self.state_dim = state_dim
         self.cnn_dim = cnn_dim
         self.mlp_dims: List[int] = list(mlp_dims) if mlp_dims else [256, 128]
+        self.thought_cycles: int = max(1, min(4, int(thought_cycles)))
         self.sensor_toggles: Dict[str, bool] = dict(DEFAULT_SENSOR_TOGGLES)
         self.register_buffer("state_mask", torch.ones(state_dim, dtype=torch.float32), persistent=False)
         self._use_local_grid_ch = True
@@ -275,8 +277,25 @@ class FireRedPolicy(nn.Module):
             layers.append(nn.Linear(cum_in, d))
             cum_in += d
         self.mlps = nn.ModuleList(layers)
+        # Feedback total (Última camada -> Primeira camada e todas as camadas nos ciclos de pensamento)
+        self.feedback_proj = nn.Linear(self.mlp_dims[-1], cnn_dim)
+        nn.init.zeros_(self.feedback_proj.weight)
+        nn.init.zeros_(self.feedback_proj.bias)
         self.actor = nn.Linear(cum_in, num_actions)
         self.critic = nn.Linear(cum_in, 1)
+
+    def _sync_feedback_proj(self, dev) -> None:
+        in_d, out_d = self.mlp_dims[-1], self.cnn_dim
+        if self.feedback_proj.in_features == in_d and self.feedback_proj.out_features == out_d:
+            return
+        nfb = nn.Linear(in_d, out_d, device=dev)
+        nn.init.zeros_(nfb.weight)
+        nn.init.zeros_(nfb.bias)
+        ci = min(in_d, self.feedback_proj.in_features)
+        co = min(out_d, self.feedback_proj.out_features)
+        nfb.weight[:co, :ci].copy_(self.feedback_proj.weight[:co, :ci])
+        nfb.bias[:co].copy_(self.feedback_proj.bias[:co])
+        self.feedback_proj = nfb
 
     def set_sensor_toggles(self, toggles: Dict[str, bool]) -> None:
         for k, v in toggles.items():
@@ -357,6 +376,7 @@ class FireRedPolicy(nn.Module):
         ncri.bias.copy_(self.critic.bias)
 
         self.actor, self.critic = nact, ncri
+        self._sync_feedback_proj(dev)
         return list(self.mlp_dims)
 
     @torch.no_grad()
@@ -374,6 +394,7 @@ class FireRedPolicy(nn.Module):
         ncri.weight.copy_(self.critic.weight[:, :new_in])
         ncri.bias.copy_(self.critic.bias)
         self.actor, self.critic = nact, ncri
+        self._sync_feedback_proj(dev)
         return list(self.mlp_dims)
 
     @torch.no_grad()
@@ -401,6 +422,7 @@ class FireRedPolicy(nn.Module):
             self.actor = _resize_in_slice(self.actor, 0, old_c, new_c, keep)
             self.critic = _resize_in_slice(self.critic, 0, old_c, new_c, keep)
             self.cnn_dim = new_c
+            self._sync_feedback_proj(dev)
             return self.cnn_dim, list(self.mlp_dims)
 
         if layer.startswith("mlp"):
@@ -430,6 +452,7 @@ class FireRedPolicy(nn.Module):
             self.actor = _resize_in_slice(self.actor, off, old_d, new_d, keep)
             self.critic = _resize_in_slice(self.critic, off, old_d, new_d, keep)
             self.mlp_dims[idx] = new_d
+            self._sync_feedback_proj(dev)
         return self.cnn_dim, list(self.mlp_dims)
 
     def forward(
@@ -440,18 +463,41 @@ class FireRedPolicy(nn.Module):
             frames[:, 4] = 0.0
         if not all(self.sensor_toggles.values()):
             state = state * self.state_mask.to(state.device)
-        c = self.cnn_fc(self.cnn(frames))
-        feats = [c, state]
+        c_base = self.cnn_fc(self.cnn(frames))
+        c = c_base
+        cycles = max(1, min(4, int(self.thought_cycles)))
         mlp_acts = []
-        for idx, lin in enumerate(self.mlps):
-            h = torch.relu(lin(torch.cat(feats, dim=-1)))
-            feats.append(h)
-            if capture:
-                vis_n = max(6, min(28, self.mlp_dims[idx] // 12))
-                mlp_acts.append(_pool_1d(h[0], vis_n))
+        last_h = None
+        feats = [c, state]
+        layer_active_acc = torch.zeros(frames.shape[0], device=frames.device, dtype=torch.float32)
+        layer_weight_sum = 0.0
+        for cyc in range(cycles):
+            if cyc > 0 and last_h is not None:
+                # Última camada chama a primeira e realimenta todas as camadas!
+                fb = torch.tanh(self.feedback_proj(last_h))
+                c = torch.relu(c_base + 0.5 * fb)
+            feats = [c, state]
+            if cyc == cycles - 1:
+                mlp_acts = []
+            for idx, lin in enumerate(self.mlps):
+                h = torch.relu(lin(torch.cat(feats, dim=-1)))
+                feats.append(h)
+                last_h = h
+                w_depth = float(idx + 1)
+                layer_active_acc = layer_active_acc + (h > 0.05).float().mean(dim=-1) * w_depth
+                layer_weight_sum += w_depth
+                if capture and cyc == cycles - 1:
+                    vis_n = max(6, min(28, self.mlp_dims[idx] // 12))
+                    mlp_acts.append(_pool_1d(h[0], vis_n))
         all_h = torch.cat(feats, dim=-1)
         logits = self.actor(all_h)
         value = self.critic(all_h).squeeze(-1)
+
+        # Micro-ponto neural: fração de neurônios ativos * profundidade das camadas * ciclos * escala de neurônios
+        depth_mult = 1.0 + 0.15 * (len(self.mlps) - 1) + 0.15 * (cycles - 1)
+        neuron_mult = min(2.0, sum(self.mlp_dims) / 512.0)
+        thought_score = (layer_active_acc / max(1.0, layer_weight_sum)) * depth_mult * neuron_mult
+        self.last_thought_score = thought_score.detach()
         acts: Dict = {}
         if capture:
             probs = torch.softmax(logits[0], dim=-1).detach().cpu().tolist()
@@ -465,6 +511,8 @@ class FireRedPolicy(nn.Module):
                 "value": round(float(value[0].item()), 4),
                 "cnn_dim": self.cnn_dim,
                 "mlp_dims": list(self.mlp_dims),
+                "thought_cycles": cycles,
+                "thought_score": round(float(thought_score[0].item()), 4),
             }
         return logits, value, acts
 

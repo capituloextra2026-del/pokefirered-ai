@@ -63,9 +63,13 @@ def run_showcase_loop(
                 st = torch.as_tensor(state[None], dtype=torch.float32, device=device)
                 with policy_lock:
                     policy.set_sensor_toggles(dash.sensor_toggles)
+                    policy.thought_cycles = dash.thought_cycles
                     action, _, _, acts = policy.act(ft, st, deterministic=dash.deterministic, capture=True)
+                    t_bonus = float(policy.last_thought_score[0].item()) * float(dash.reward_weights.get("thought_micro", 0.002))
                 act_i = int(action.item())
                 frames, state, rew, done, info = env.step(act_i, want_rgb=True)
+                rew += t_bonus
+                info["reward_parts"]["thought"] = round(t_bonus, 4)
             except Exception:
                 try:
                     env._start_proc()
@@ -188,6 +192,8 @@ def main():
 
     dash = DashboardState()
     dash.max_steps = int(saved_blob.get("max_steps", stage_cfg["max_steps"])) if saved_blob else stage_cfg["max_steps"]
+    dash.thought_cycles = max(1, min(4, int(saved_blob.get("thought_cycles", 2)))) if saved_blob else 2
+    policy.thought_cycles = dash.thought_cycles
     init_envs = args.envs if args.envs > 0 else (int(saved_blob.get("num_envs", 6)) if saved_blob else 6)
     dash.num_envs = max(1, min(12, init_envs))
     dash.reward_weights = dict(DEFAULT_WEIGHTS)
@@ -226,6 +232,7 @@ def main():
                 "elapsed_s": round(cur_elapsed, 1),
                 "max_steps": ms,
                 "num_envs": ne,
+                "thought_cycles": dash.thought_cycles,
                 "reward_weights": rw,
                 "sensor_toggles": stog,
             }, tmp_pt)
@@ -302,13 +309,18 @@ def main():
                 ft = torch.as_tensor(frames, dtype=torch.float32, device=device)
                 st = torch.as_tensor(states, dtype=torch.float32, device=device)
                 with policy_lock:
+                    policy.thought_cycles = dash.thought_cycles
                     act, lp, val, _ = policy.act(ft, st)
+                    t_scores = policy.last_thought_score.cpu().numpy()
                 act_np = act.cpu().numpy()
                 buf_a[t] = act_np
                 buf_lp[t] = lp.cpu().numpy()
                 buf_v[t] = val.cpu().numpy()
 
                 frames, states, rew, done, infos = vec.step(act_np)
+                w_tm = float(dash.reward_weights.get("thought_micro", 0.002))
+                if w_tm != 0.0:
+                    rew = rew + t_scores * w_tm
                 buf_r[t] = rew
                 buf_d[t] = done
                 total_steps += N

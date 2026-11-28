@@ -125,6 +125,7 @@
         <span><span style="color:#ef4444">●</span> Ação Escolhida</span>
         <span><span style="color:#38bdf8">—</span> Fluxo</span>
         <span><span style="color:#d946ef">⌒</span> Atalho DenseNet</span>
+        <span><span style="color:#facc15">⌣</span> Retorno L→1 (Pensamento)</span>
       </div>
       <div id="prob-bars"></div>
     </div>
@@ -274,7 +275,7 @@ const WEIGHT_GROUPS = [
   ]},
   { title: "Batalha & Disciplina", color: "var(--warn)", fields: [
     ["battle_dmg","Dano batalha",2.5],["battle_ko","Nocaute (KO)",4.0],["hp_loss","Perda HP",-0.8],["hp_heal","Cura útil",1.5],
-    ["faint_pen","Desmaio",-3.0],["blackout_pen","Blackout",-10.0],["badge_gain","Insígnia",50.0],["step_pen","Custo/passo",-0.01],["stuck_pen","Travado/loop",-0.05]
+    ["faint_pen","Desmaio",-3.0],["blackout_pen","Blackout",-10.0],["badge_gain","Insígnia",50.0],["step_pen","Custo/passo",-0.01],["stuck_pen","Travado/loop",-0.05],["thought_micro","Micro-Ponto NN",0.002]
   ]}
 ];
 const WEIGHT_FIELDS = WEIGHT_GROUPS.flatMap(g => g.fields);
@@ -391,6 +392,23 @@ function drawNN(acts) {
         ctx.strokeStyle = `rgba(56,189,248,${Math.min(0.6, s * 0.65)})`;
         ctx.lineWidth = 0.8 + s * 1.6;
         ctx.beginPath(); ctx.moveTo(A[i].x, A[i].y); ctx.lineTo(B[j].x, B[j].y); ctx.stroke();
+      }
+    }
+  }
+  // Retorno recorrente da Última Camada MLP -> Primeira (CNN/MLP1) em dourado na parte inferior
+  if ((acts.thought_cycles || 1) > 1 && coords.length >= 4) {
+    const lastMlp = coords[coords.length - 2];
+    const firstTarget = coords[1]; // CNN realimentada -> dispara MLP1..MLPL
+    for (let i = 0; i < lastMlp.length; i += 3) {
+      for (let j = 0; j < firstTarget.length; j += 3) {
+        const s = Math.abs(lastMlp[i].v * firstTarget[j].v);
+        if (s < 0.08) continue;
+        ctx.strokeStyle = `rgba(250,204,21,${Math.min(0.75, 0.22 + s * 0.55)})`;
+        ctx.lineWidth = 1.25;
+        ctx.beginPath();
+        ctx.moveTo(lastMlp[i].x, lastMlp[i].y);
+        ctx.quadraticCurveTo((lastMlp[i].x + firstTarget[j].x) / 2, Math.max(lastMlp[i].y, firstTarget[j].y) + 26, firstTarget[j].x, firstTarget[j].y);
+        ctx.stroke();
       }
     }
   }
@@ -594,7 +612,8 @@ function render(d) {
 
   const probs = (d.activations && d.activations.probs) || [];
   if (d.activations && d.activations.mlp_dims) {
-    const key = `${d.activations.cnn_dim}|${d.activations.mlp_dims.join(",")}`;
+    const tc = d.activations.thought_cycles || 2;
+    const key = `${d.activations.cnn_dim}|${d.activations.mlp_dims.join(",")}|c${tc}`;
     if (window._lastNNKey !== key) {
       window._lastNNKey = key;
       const cnnHtml = `<span style="color:var(--purple)">CNN:<strong>${d.activations.cnn_dim}</strong></span>
@@ -608,6 +627,10 @@ function render(d) {
       const depthHtml = `<span style="margin-left:6px">
         <button onclick="sendCtrl({depth_delta:-1})" title="Remover última fileira">− Fileira</button>
         <button class="primary" onclick="sendCtrl({depth_delta:1})" title="Adicionar nova fileira (Net2Deeper)">+ Fileira</button>
+      </span>
+      <span style="margin-left:6px;color:#facc15">Ciclos L→1:<strong>${tc}x</strong>
+        <button onclick="sendCtrl({thought_cycles:${Math.max(1, tc - 1)}})">−</button>
+        <button onclick="sendCtrl({thought_cycles:${Math.min(4, tc + 1)}})">+</button>
       </span>`;
       document.getElementById("nn-controls").innerHTML = cnnHtml + mlpHtml + depthHtml;
     }
