@@ -140,6 +140,7 @@
       <div class="row"><span>Retorno do episódio</span><strong id="st-ep" style="color:var(--ok)">0.00</strong></div>
       <div class="row"><span>Tempo Ep / Bônus</span><strong id="st-eptimer" style="color:var(--warn)">0s / 160s</strong></div>
       <div class="row"><span>Valor estimado V(s)</span><strong id="st-val" style="color:var(--cyan)">0.00</strong></div>
+      <div class="row"><span>Memória Melhor IA</span><strong id="st-best-mem" style="font-family:Consolas,monospace;font-size:11px;color:#facc15;max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">—</strong></div>
     </div>
 
     <div class="card">
@@ -848,6 +849,8 @@ function render(d) {
   }
   const mt = document.getElementById("nn-mem-text");
   if (mt && d.activations) mt.textContent = d.activations.mem_text ? `"${d.activations.mem_text}"` : "(desligada)";
+  const bm = document.getElementById("st-best-mem");
+  if (bm) bm.textContent = d.best_mem_text ? `#${d.best_env ?? 0}: "${d.best_mem_text}"` : "(desligada)";
   if (d.activations && d.activations.layer_stats) {
     window._layerHist = window._layerHist || {};
     window._layerFreqHist = window._layerFreqHist || {};

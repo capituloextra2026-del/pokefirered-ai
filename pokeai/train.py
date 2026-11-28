@@ -440,6 +440,13 @@ def main():
                 })
             ranking.sort(key=lambda r: r["ret"], reverse=True)
             best_env = ranking[0]["id"] if ranking else 0
+            _mk = max(0, min(256, int(dash.mem_k)))
+            _alpha = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-.,!?#@ "
+            best_mem_text = (
+                "".join(_alpha[min(44, int(v * 45))] for v in vec.envs[best_env].ai_mem[:_mk].tolist())
+                if (_mk > 0 and 0 <= best_env < len(vec.envs))
+                else ""
+            )
 
             discovered = {}
             all_npcs, all_seen, all_caught = set(), set(), set()
@@ -461,6 +468,7 @@ def main():
                 sps=sps,
                 elapsed_s=total_elapsed,
                 best_env=best_env,
+                best_mem_text=best_mem_text,
                 ranking=ranking,
                 action_neuron_avg=act_neuron_avg,
                 discovered_maps=discovered_list,
