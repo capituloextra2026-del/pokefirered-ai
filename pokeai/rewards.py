@@ -167,6 +167,8 @@ DEFAULT_WEIGHTS: Dict[str, float] = {
     "story_money": 0.002,
     "save_game": 8.0,
     "save_cooldown_s": 120.0,
+    "cutscene_event": 12.0,
+    "trainer_battle_start": 15.0,
     # Pokémon, XP & Captura
     "mon_seen": 3.0,
     "mon_seen_global": 5.0,
@@ -205,6 +207,9 @@ class RewardTracker:
     seen_species: Set[int] = field(default_factory=set)
     caught_species: Set[int] = field(default_factory=set)
     triggered_milestones: Set[str] = field(default_factory=set)
+    seen_cutscenes: Set[Tuple[int, int]] = field(default_factory=set)
+    seen_trainer_battles: Set[Tuple[int, int, int, int]] = field(default_factory=set)
+    last_in_battle: int = 0
     best_dist_by_map: Dict[Tuple[int, int], int] = field(default_factory=dict)
     recent_pos: List[Tuple[int, int, int, int]] = field(default_factory=list)
     party_levels: List[int] = field(default_factory=list)
@@ -229,6 +234,9 @@ class RewardTracker:
         self.seen_species.clear()
         self.caught_species.clear()
         self.triggered_milestones.clear()
+        self.seen_cutscenes.clear()
+        self.seen_trainer_battles.clear()
+        self.last_in_battle = obs["in_battle"]
         self.best_dist_by_map.clear()
         self.recent_pos.clear()
         cur_map = (obs["map_group"], obs["map_num"])
@@ -289,6 +297,20 @@ class RewardTracker:
             gm_cnt = self.global_map_visits.get(cur_map, 0) + 1
             self.global_map_visits[cur_map] = gm_cnt
             parts["explore"] += (w["map_new"] + (w["map_global"] / (gm_cnt ** 0.5))) * area_mult
+
+        # Cutscene real (ex: Prof. Oak levando ao laboratório): jogador move/muda de mapa enquanto script controla (player_free=0)
+        if obs["dialog_active"] and not obs["player_free"] and not obs["in_battle"] and pos != self.last_pos:
+            if cur_map not in self.seen_cutscenes:
+                self.seen_cutscenes.add(cur_map)
+                parts["story"] += w["cutscene_event"] * area_mult
+
+        # Início de batalha contra treinador (ex: Rival no lab, treinadores de rota, líderes de ginásio)
+        if obs["in_battle"] and not self.last_in_battle and (obs.get("battle_flags", 0) & 1):
+            tb_key = (cur_map[0], cur_map[1], obs.get("enemy_species", 0), obs.get("enemy_level", 0))
+            if tb_key not in self.seen_trainer_battles:
+                self.seen_trainer_battles.add(tb_key)
+                parts["battle"] += w["trainer_battle_start"] * area_mult
+        self.last_in_battle = obs["in_battle"]
 
         # 2. Waypoint shaping (high-water mark: só pontua ao bater recorde de proximidade)
         wp = MAP_WAYPOINTS.get(cur_map)
