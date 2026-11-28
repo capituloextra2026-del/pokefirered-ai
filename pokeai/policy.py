@@ -83,18 +83,22 @@ class FireRedPolicy(nn.Module):
             dummy = torch.zeros(1, frame_stack, 80, 120)
             cnn_out = self.cnn(dummy).shape[1]
         self.cnn_fc = nn.Sequential(nn.Linear(cnn_out, cnn_dim), nn.ReLU())
-        layers = []
+        layers, injects = [], []
         in_d = cnn_dim + state_dim
         for d in self.mlp_dims:
             layers.append(nn.Linear(in_d, d))
+            inj = nn.Linear(state_dim, d, bias=False)
+            nn.init.zeros_(inj.weight)
+            injects.append(inj)
             in_d = d
         self.mlps = nn.ModuleList(layers)
+        self.state_inject = nn.ModuleList(injects)
         self.actor = nn.Linear(in_d, num_actions)
         self.critic = nn.Linear(in_d, 1)
 
     @torch.no_grad()
     def add_layer(self) -> List[int]:
-        """Adiciona uma nova fileira oculta (Net2Deeper: matriz identidade preserva 100% da saída)."""
+        """Adiciona uma nova fileira oculta (Net2Deeper + injeção direta de estado do mapa)."""
         if len(self.mlp_dims) >= 6:
             return list(self.mlp_dims)
         dev = self.actor.weight.device
@@ -102,7 +106,10 @@ class FireRedPolicy(nn.Module):
         new_lin = nn.Linear(d, d, device=dev)
         nn.init.eye_(new_lin.weight)
         new_lin.bias.zero_()
+        new_inj = nn.Linear(self.state_dim, d, bias=False, device=dev)
+        nn.init.zeros_(new_inj.weight)
         self.mlps.append(new_lin)
+        self.state_inject.append(new_inj)
         self.mlp_dims.append(d)
         return list(self.mlp_dims)
 
@@ -113,6 +120,7 @@ class FireRedPolicy(nn.Module):
             return list(self.mlp_dims)
         dev = self.actor.weight.device
         self.mlps.pop(len(self.mlps) - 1)
+        self.state_inject.pop(len(self.state_inject) - 1)
         self.mlp_dims.pop()
         new_last = self.mlp_dims[-1]
         old_last = self.actor.in_features
@@ -178,6 +186,15 @@ class FireRedPolicy(nn.Module):
                 ncur.weight.copy_(cur.weight[keep])
                 ncur.bias.copy_(cur.bias[keep])
             self.mlps[idx] = ncur
+            # Redimensiona também a injeção direta de estado desta camada
+            old_inj = self.state_inject[idx]
+            ninj = nn.Linear(self.state_dim, new_d, bias=False, device=dev)
+            if keep is None:
+                ninj.weight[:old_d].copy_(old_inj.weight)
+                ninj.weight[old_d:].zero_()
+            else:
+                ninj.weight.copy_(old_inj.weight[keep])
+            self.state_inject[idx] = ninj
             self.mlp_dims[idx] = new_d
 
             if idx + 1 < len(self.mlps):
@@ -213,7 +230,7 @@ class FireRedPolicy(nn.Module):
         h = torch.cat([c, state], dim=-1)
         mlp_acts = []
         for idx, lin in enumerate(self.mlps):
-            h = torch.relu(lin(h))
+            h = torch.relu(lin(h) + self.state_inject[idx](state))
             if capture:
                 vis_n = max(6, min(28, self.mlp_dims[idx] // 12))
                 mlp_acts.append(_pool_1d(h[0], vis_n))
