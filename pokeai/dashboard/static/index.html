@@ -32,7 +32,21 @@
   .grid2 { display: grid; grid-template-columns: 1fr 310px; gap: 12px; margin-bottom: 12px; }
   @media (max-width: 1180px) { .grid3, .grid3b, .grid2 { grid-template-columns: 1fr; } }
   .card { background: linear-gradient(180deg, var(--card2), var(--card)); border: 1px solid var(--border);
-    border-radius: 10px; padding: 12px; box-shadow: 0 4px 16px rgba(0,0,0,0.28); }
+    border-radius: 10px; padding: 12px; box-shadow: 0 4px 16px rgba(0,0,0,0.28); transition: border-color 0.15s, box-shadow 0.15s; }
+  .card.lego-over { border-color: var(--cyan); box-shadow: 0 0 0 2px rgba(56,189,248,0.35); }
+  .card.lego-collapsed > *:not(h2) { display: none !important; }
+  .lego-bar { display: inline-flex; align-items: center; gap: 3px; margin-left: 6px; }
+  .lego-btn { padding: 1px 5px; font-size: 10px; background: #0b1222; border: 1px solid #334155; color: var(--muted); border-radius: 4px; cursor: pointer; }
+  .lego-btn:hover { color: var(--fg); border-color: var(--cyan); }
+  .lego-handle { cursor: grab; color: var(--muted); font-size: 13px; padding: 0 4px; user-select: none; }
+  .lego-handle:active { cursor: grabbing; }
+  #lego-board { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 12px; align-items: start; }
+  .span-4 { grid-column: span 4; }
+  .span-5 { grid-column: span 5; }
+  .span-6 { grid-column: span 6; }
+  .span-8 { grid-column: span 8; }
+  .span-12 { grid-column: span 12; }
+  @media (max-width: 1180px) { .span-4, .span-5, .span-6, .span-8, .span-12 { grid-column: span 12; } }
   .card h2 { font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.8px; color: var(--muted);
     margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
   #screen { width: 100%; aspect-ratio: 3/2; image-rendering: pixelated; background: #000;
@@ -97,6 +111,7 @@
       <button id="btn-pause" onclick="togglePause()">Pausar</button>
       <button id="btn-det" onclick="toggleDet()">Modo: Estocástico</button>
       <button class="primary" onclick="sendCtrl({save:true})">Salvar Checkpoint</button>
+      <button onclick="resetLegoLayout()" title="Restaurar layout Lego padrão">Reset Layout</button>
       <span id="saved-badge" class="saved-badge">Salvo ✓</span>
     </div>
   </div>
@@ -847,6 +862,121 @@ function render(d) {
 
 const es = new EventSource("/events");
 es.onmessage = (ev) => { try { render(JSON.parse(ev.data)); } catch(e) {} };
+
+// === Motor de Layout Modular estilo Lego (Arrastar + Redimensionar 1/3, 1/2, 2/3, Full + Minimizar + Auto-save) ===
+const LEGO_KEY = "pfr_lego_layout_v1";
+const LEGO_SPANS = ["span-4", "span-6", "span-8", "span-12"];
+const LEGO_LABELS = { "span-4": "1/3", "span-6": "1/2", "span-8": "2/3", "span-12": "Full" };
+const LEGO_DEFAULTS = ["span-4", "span-5", "span-4", "span-12", "span-8", "span-4", "span-4", "span-4", "span-4", "span-12", "span-12"];
+
+function saveLegoLayout() {
+  const board = document.getElementById("lego-board");
+  if (!board) return;
+  const state = Array.from(board.children).map(el => ({
+    id: el.dataset.legoId,
+    span: LEGO_SPANS.find(s => el.classList.contains(s)) || "span-6",
+    collapsed: el.classList.contains("lego-collapsed"),
+  }));
+  try { localStorage.setItem(LEGO_KEY, JSON.stringify(state)); } catch(e) {}
+}
+
+function resetLegoLayout() {
+  try { localStorage.removeItem(LEGO_KEY); } catch(e) {}
+  location.reload();
+}
+
+(function initLego() {
+  const cards = Array.from(document.querySelectorAll("body > .grid3 > .card, body > .grid2 > .card, body > .grid3b > .card, body > .card"));
+  const board = document.createElement("div");
+  board.id = "lego-board";
+  const topbar = document.querySelector(".topbar");
+  topbar.insertAdjacentElement("afterend", board);
+  let dragEl = null;
+
+  cards.forEach((card, idx) => {
+    const lid = card.id || ("lego-" + idx);
+    card.dataset.legoId = lid;
+    const defSpan = idx === 0 ? "span-4" : idx === 1 ? "span-5" : idx === 2 ? "span-3" : (LEGO_DEFAULTS[idx] || "span-6");
+    card.classList.add(defSpan === "span-3" ? "span-4" : (defSpan === "span-5" ? "span-4" : defSpan));
+    card.style.marginBottom = "0";
+    card.draggable = true;
+    const h2 = card.querySelector("h2");
+    if (h2) {
+      const handle = document.createElement("span");
+      handle.className = "lego-handle";
+      handle.textContent = "⠿";
+      handle.title = "Arraste para mover este bloco";
+      h2.prepend(handle);
+
+      const bar = document.createElement("span");
+      bar.className = "lego-bar";
+      const btnSize = document.createElement("button");
+      btnSize.className = "lego-btn";
+      btnSize.title = "Alternar largura do bloco (1/3, 1/2, 2/3, Full)";
+      const syncLbl = () => {
+        const cur = LEGO_SPANS.find(s => card.classList.contains(s)) || "span-4";
+        btnSize.textContent = LEGO_LABELS[cur];
+      };
+      syncLbl();
+      btnSize.onclick = (ev) => {
+        ev.stopPropagation();
+        const cur = LEGO_SPANS.find(s => card.classList.contains(s)) || "span-4";
+        const nxt = LEGO_SPANS[(LEGO_SPANS.indexOf(cur) + 1) % LEGO_SPANS.length];
+        LEGO_SPANS.forEach(s => card.classList.remove(s));
+        card.classList.add(nxt);
+        syncLbl();
+        saveLegoLayout();
+      };
+      const btnMin = document.createElement("button");
+      btnMin.className = "lego-btn";
+      btnMin.textContent = "−";
+      btnMin.title = "Minimizar / Expandir bloco";
+      btnMin.onclick = (ev) => {
+        ev.stopPropagation();
+        card.classList.toggle("lego-collapsed");
+        btnMin.textContent = card.classList.contains("lego-collapsed") ? "+" : "−";
+        saveLegoLayout();
+      };
+      bar.appendChild(btnSize);
+      bar.appendChild(btnMin);
+      h2.appendChild(bar);
+    }
+    card.addEventListener("dragstart", () => { dragEl = card; card.style.opacity = "0.5"; });
+    card.addEventListener("dragend", () => { dragEl = null; card.style.opacity = "1"; board.querySelectorAll(".lego-over").forEach(x => x.classList.remove("lego-over")); saveLegoLayout(); });
+    card.addEventListener("dragover", (e) => { e.preventDefault(); if (dragEl && dragEl !== card) card.classList.add("lego-over"); });
+    card.addEventListener("dragleave", () => card.classList.remove("lego-over"));
+    card.addEventListener("drop", (e) => {
+      e.preventDefault();
+      card.classList.remove("lego-over");
+      if (!dragEl || dragEl === card) return;
+      const kids = Array.from(board.children);
+      if (kids.indexOf(dragEl) < kids.indexOf(card)) card.after(dragEl);
+      else card.before(dragEl);
+      saveLegoLayout();
+    });
+    board.appendChild(card);
+  });
+  document.querySelectorAll("body > .grid3, body > .grid2, body > .grid3b").forEach(g => g.remove());
+
+  // Restaura ordem, larguras e blocos minimizados salvos no navegador
+  try {
+    const saved = JSON.parse(localStorage.getItem(LEGO_KEY) || "null");
+    if (Array.isArray(saved)) {
+      saved.forEach(item => {
+        const el = board.querySelector(`[data-lego-id="${item.id}"]`);
+        if (!el) return;
+        LEGO_SPANS.forEach(s => el.classList.remove(s));
+        if (LEGO_SPANS.includes(item.span)) el.classList.add(item.span);
+        if (item.collapsed) el.classList.add("lego-collapsed");
+        const b = el.querySelector(".lego-bar .lego-btn");
+        if (b && LEGO_LABELS[item.span]) b.textContent = LEGO_LABELS[item.span];
+        const bm = el.querySelectorAll(".lego-bar .lego-btn")[1];
+        if (bm) bm.textContent = item.collapsed ? "+" : "−";
+        board.appendChild(el);
+      });
+    }
+  } catch(e) {}
+})();
 </script>
 </body>
 </html>
