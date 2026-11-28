@@ -298,6 +298,15 @@ document.getElementById("weights-grid").innerHTML = WEIGHT_GROUPS.map(g =>
       </label>`).join("")}</div>
   </div>`
 ).join("");
+function applyThoughtWeights() {
+  const ppn = parseFloat(document.getElementById("top-ppn").value);
+  const lmult = parseFloat(document.getElementById("top-lmult").value);
+  const rw = {
+    pts_per_neuron: Number.isFinite(ppn) ? ppn : 0,
+    layer_depth_mult: Number.isFinite(lmult) ? lmult : 0,
+  };
+  sendCtrl({ reward_weights: rw });
+}
 function applyAllWeights() {
   const rw = {};
   WEIGHT_FIELDS.forEach(([k]) => {
@@ -666,6 +675,13 @@ function render(d) {
       <span style="margin-left:6px;color:#facc15">Ciclos L→1:<strong>${tc}x</strong>
         <button onclick="sendCtrl({thought_cycles:${Math.max(1, tc - 1)}})">−</button>
         <button onclick="sendCtrl({thought_cycles:${Math.min(4, tc + 1)}})">+</button>
+      </span>
+      <span style="margin-left:6px;color:var(--ok);display:inline-flex;align-items:center;gap:3px">
+        Pts/Neur:
+        <input id="top-ppn" type="number" step="0.00001" value="${(d.reward_weights && d.reward_weights.pts_per_neuron) ?? 0.00001}" style="width:68px;background:#080e1c;color:var(--fg);border:1px solid #334155;border-radius:4px;padding:2px 4px;font-family:Consolas,monospace;font-size:11px" />
+        Mult.Cam:
+        <input id="top-lmult" type="number" step="0.05" value="${(d.reward_weights && d.reward_weights.layer_depth_mult) ?? 0.25}" style="width:48px;background:#080e1c;color:var(--fg);border:1px solid #334155;border-radius:4px;padding:2px 4px;font-family:Consolas,monospace;font-size:11px" />
+        <button class="primary" onclick="applyThoughtWeights()" style="padding:2px 7px;font-size:11px">OK</button>
       </span>`;
       document.getElementById("nn-controls").innerHTML = cnnHtml + mlpHtml + depthHtml;
     }
