@@ -111,6 +111,7 @@ class RewardTracker:
     stage: int = 1
     visited_tiles: Set[Tuple[int, int, int, int]] = field(default_factory=set)
     visited_maps: Set[Tuple[int, int]] = field(default_factory=set)
+    global_tile_visits: Dict[Tuple[int, int, int, int], int] = field(default_factory=dict)
     talked_tiles: Set[Tuple[int, int, int, int]] = field(default_factory=set)
     triggered_milestones: Set[str] = field(default_factory=set)
     best_dist_by_map: Dict[Tuple[int, int], int] = field(default_factory=dict)
@@ -174,10 +175,16 @@ class RewardTracker:
         cur_map = (obs["map_group"], obs["map_num"])
         pos = (obs["map_group"], obs["map_num"], obs["x"], obs["y"])
 
-        # 1. Exploração de tiles e mapas inéditos no episódio
+        # 1. Exploração de tiles estritamente não repetidos no episódio + bônus global decrescente
         if pos not in self.visited_tiles:
             self.visited_tiles.add(pos)
-            parts["explore"] += 0.25
+            g_cnt = self.global_tile_visits.get(pos, 0) + 1
+            self.global_tile_visits[pos] = g_cnt
+            # Tile inédito no episódio (+0.25) + bônus de fronteira global (+0.35 / sqrt(visitas))
+            parts["explore"] += 0.25 + (0.35 / (g_cnt ** 0.5))
+        elif pos != self.last_pos and not obs["in_battle"] and not obs["dialog_active"]:
+            # Pisar em tile já visitado no mesmo episódio tem leve penalidade
+            parts["explore"] -= 0.015
         if cur_map not in self.visited_maps:
             self.visited_maps.add(cur_map)
             parts["explore"] += 2.0

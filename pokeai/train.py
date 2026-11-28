@@ -42,6 +42,7 @@ def run_showcase_loop(
     env = FireRedEnv(exe_path, ckpt_path, stage=stage, frameskip=frameskip, workdir=work_dir)
     try:
         frames, state, obs = env.reset()
+        cur_map = (obs["map_group"], obs["map_num"])
         explored = [(obs["x"], obs["y"])]
         while not stop_evt.is_set():
             if dash.paused:
@@ -55,6 +56,10 @@ def run_showcase_loop(
             obs = info["obs"]
             if info["rgb"] is not None:
                 dash.update_frame(info["rgb"])
+            new_map = (obs["map_group"], obs["map_num"])
+            if new_map != cur_map:
+                cur_map = new_map
+                explored = []
             pt = (obs["x"], obs["y"])
             if pt not in explored:
                 explored.append(pt)
