@@ -356,6 +356,9 @@ def main():
             buf_d = np.zeros((T, N), dtype=np.float32)
             buf_v = np.zeros((T, N), dtype=np.float32)
             buf_m = np.ones((T, N, 9), dtype=np.bool_)
+            buf_dpos = np.zeros((T, N, 2), dtype=np.float32)
+            buf_col = np.zeros((T, N), dtype=np.float32)
+            buf_dlg = np.zeros((T, N), dtype=np.float32)
 
             use_iam = bool(dash.env_vars.get("use_action_masking", True))
             for t in range(T):
@@ -392,7 +395,15 @@ def main():
                 buf_v[t] = val.cpu().numpy()
 
                 want_ids = dash.watched_envs if (t % 4 == 0 and dash.watched_envs) else None
+                prev_xy = [((_e.last_obs or {}).get("x", 0), (_e.last_obs or {}).get("y", 0)) for _e in vec.envs]
                 frames, states, rew, done, infos = vec.step(act_np, rgb_ids=want_ids)
+                for _i, _inf in enumerate(infos):
+                    _no = _inf.get("obs") or {}
+                    _dx = max(-1.0, min(1.0, float(_no.get("x", 0) - prev_xy[_i][0])))
+                    _dy = max(-1.0, min(1.0, float(_no.get("y", 0) - prev_xy[_i][1])))
+                    buf_dpos[t, _i] = (_dx, _dy)
+                    buf_col[t, _i] = 1.0 if (_inf.get("reward_parts", {}).get("wall", 0.0) < 0.0) else 0.0
+                    buf_dlg[t, _i] = 1.0 if _no.get("dialog_active", 0) else 0.0
                 if want_ids:
                     for eid in want_ids:
                         if 0 <= eid < len(infos) and infos[eid].get("rgb") is not None:
@@ -438,6 +449,9 @@ def main():
                 "advantages": adv.reshape(-1),
                 "returns": ret.reshape(-1),
                 "action_masks": buf_m.reshape(-1, 9),
+                "next_dpos": buf_dpos.reshape(-1, 2),
+                "next_col": buf_col.reshape(-1),
+                "next_dlg": buf_dlg.reshape(-1),
             }
             with policy_lock:
                 stats = trainer.update(batch)
@@ -502,6 +516,8 @@ def main():
                 npcs_talked=len(all_npcs),
                 species_seen=len(all_seen),
                 species_caught=len(all_caught),
+                explained_var=round(stats.get("explained_var", 0.0), 3),
+                grad_norm=round(stats.get("grad_norm", 0.0), 3),
                 history={"steps": hist_steps[-80:], "mean_return": hist_ret[-80:], "pg_loss": hist_pg[-80:], "entropy": hist_ent[-80:]},
             )
             with open(metrics_path, "a", encoding="utf-8") as mf:

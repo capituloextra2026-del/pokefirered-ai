@@ -335,6 +335,10 @@ class FireRedPolicy(nn.Module):
             d_model=cnn_dim, nhead=4, dim_feedforward=cnn_dim * 2, dropout=0.0, batch_first=True, activation="gelu"
         )
         self.attn_gate = nn.Parameter(torch.zeros(1))
+        # Módulo 8: Cabeças auxiliares de World Model (próxima posição dx/dy, colisão, diálogo)
+        self.aux_pos_head = nn.Linear(cum_in, 2)
+        self.aux_col_head = nn.Linear(cum_in, 1)
+        self.aux_dlg_head = nn.Linear(cum_in, 1)
         # Computação condicional: a própria IA escolhe o limiar de disparo (budget) por camada em cada passo
         self.budget_head = nn.Linear(cnn_dim + state_dim, len(self.mlps))
         nn.init.zeros_(self.budget_head.weight)
@@ -394,6 +398,14 @@ class FireRedPolicy(nn.Module):
             nmw.weight[:, :ci].copy_(self.mem_write_head.weight[:, :ci])
             nmw.bias.copy_(self.mem_write_head.bias)
             self.mem_write_head = nmw
+            for attr, out_f in (("aux_pos_head", 2), ("aux_col_head", 1), ("aux_dlg_head", 1)):
+                old_h = getattr(self, attr)
+                nh = nn.Linear(tot_in, out_f, device=dev)
+                nn.init.zeros_(nh.weight)
+                nn.init.zeros_(nh.bias)
+                nh.weight[:, :ci].copy_(old_h.weight[:, :ci])
+                nh.bias.copy_(old_h.bias)
+                setattr(self, attr, nh)
         if self.state_tok_proj.out_features != out_d:
             nst = nn.Linear(self.state_dim, out_d, device=dev)
             nn.init.xavier_uniform_(nst.weight)
@@ -665,6 +677,7 @@ class FireRedPolicy(nn.Module):
         value = self.critic(all_h).squeeze(-1)
         mem_out = torch.sigmoid(self.mem_write_head(all_h))
         self.last_mem_write = mem_out.detach()
+        self.last_aux = (self.aux_pos_head(all_h), self.aux_col_head(all_h).squeeze(-1), self.aux_dlg_head(all_h).squeeze(-1))
 
         # Contagem literal de neurônios percorridos por camada (para pontuação modular no treino)
         self.last_layer_neurons = torch.stack(layer_active_counts, dim=-1).detach()  # [B, num_layers]

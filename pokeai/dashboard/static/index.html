@@ -91,6 +91,8 @@
       <span>Tempo: <strong id="st-time">00:00</strong></span>
       <span>Envs: <strong id="st-envs" style="color:var(--warn)">6</strong></span>
       <span>Neurônios: <strong id="st-neurons" style="color:var(--purple)">0 / 0</strong></span>
+      <span>ExpVar: <strong id="st-ev" style="color:var(--cyan)">0.00</strong></span>
+      <span>Grad: <strong id="st-gn" style="color:var(--muted)">0.00</strong></span>
       <span>GPU: <strong id="st-dev" style="color:var(--ok)">CUDA</strong></span>
     </div>
     <div class="btns">
@@ -784,6 +786,10 @@ function render(d) {
   document.getElementById("st-steps").textContent = (d.total_steps || 0).toLocaleString("pt-BR");
   document.getElementById("st-sps").textContent = (d.sps || 0).toFixed(0);
   document.getElementById("st-envs").textContent = d.num_envs ?? 6;
+  const evEl = document.getElementById("st-ev");
+  if (evEl && d.explained_var !== undefined) evEl.textContent = Number(d.explained_var).toFixed(2);
+  const gnEl = document.getElementById("st-gn");
+  if (gnEl && d.grad_norm !== undefined) gnEl.textContent = Number(d.grad_norm).toFixed(2);
   const s = Math.floor(d.elapsed_s || 0);
   const hh = Math.floor(s / 3600), mm = Math.floor((s % 3600) / 60), ss = s % 60;
   document.getElementById("st-time").textContent = `${String(hh).padStart(2,"0")}:${String(mm).padStart(2,"0")}:${String(ss).padStart(2,"0")}`;

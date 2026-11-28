@@ -59,6 +59,9 @@ class PPOTrainer:
         returns = torch.as_tensor(batch["returns"], dtype=torch.float32, device=self.device)
         adv = torch.as_tensor(batch["advantages"], dtype=torch.float32, device=self.device)
         masks = torch.as_tensor(batch["action_masks"], dtype=torch.bool, device=self.device) if "action_masks" in batch else None
+        t_dpos = torch.as_tensor(batch["next_dpos"], dtype=torch.float32, device=self.device) if "next_dpos" in batch else None
+        t_col = torch.as_tensor(batch["next_col"], dtype=torch.float32, device=self.device) if "next_col" in batch else None
+        t_dlg = torch.as_tensor(batch["next_dlg"], dtype=torch.float32, device=self.device) if "next_dlg" in batch else None
         adv = (adv - adv.mean()) / (adv.std() + 1e-8)
 
         n = frames.shape[0]
@@ -85,6 +88,11 @@ class PPOTrainer:
                 pg_loss = torch.max(pg1, pg2).mean()
                 vf_loss = 0.5 * ((values - returns[idx]) ** 2).mean()
                 loss = pg_loss + self.vf_coef * vf_loss - self.ent_coef * entropy
+                if t_dpos is not None and hasattr(self.policy, "last_aux"):
+                    ap, ac, ad = self.policy.last_aux
+                    loss = loss + 0.05 * ((ap - t_dpos[idx]) ** 2).mean()
+                    loss = loss + 0.05 * nn.functional.binary_cross_entropy_with_logits(ac, t_col[idx])
+                    loss = loss + 0.05 * nn.functional.binary_cross_entropy_with_logits(ad, t_dlg[idx])
 
                 self.optimizer.zero_grad()
                 loss.backward()
