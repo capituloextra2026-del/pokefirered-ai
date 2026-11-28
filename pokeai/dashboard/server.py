@@ -1,0 +1,126 @@
+"""Servidor HTTP + SSE (stdlib) para o painel web em tempo real do pokefirered-ai."""
+import base64
+import io
+import json
+import os
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any, Callable, Dict, Optional
+from PIL import Image
+
+STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
+
+
+class DashboardState:
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.paused = False
+        self.deterministic = False
+        self.follow_best = True
+        self.pinned_env = 0
+        self.save_requested = False
+        self.frame_b64 = ""
+        self.payload: Dict[str, Any] = {
+            "stage": 1,
+            "stage_name": "Estágio 1",
+            "total_steps": 0,
+            "sps": 0.0,
+            "elapsed_s": 0.0,
+            "device": "cpu",
+            "paused": False,
+            "deterministic": False,
+            "best_env": 0,
+            "action_name": "NADA",
+            "step_reward": 0.0,
+            "ep_return": 0.0,
+            "reward_parts": {},
+            "game": {"map_name": "—", "x": 0, "y": 0, "badges": 0, "money": 0, "in_battle": 0, "party": []},
+            "activations": {"input_state": [0]*12, "cnn": [0]*16, "mlp1": [0]*16, "mlp2": [0]*12, "probs": [0]*9, "value": 0.0},
+            "history": {"steps": [], "mean_return": [], "pg_loss": [], "entropy": []},
+            "explored_points": [],
+            "ranking": [],
+        }
+
+    def update_frame(self, rgb_arr) -> None:
+        im = Image.fromarray(rgb_arr, mode="RGB")
+        buf = io.BytesIO()
+        im.save(buf, format="PNG", compress_level=1)
+        b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+        with self.lock:
+            self.frame_b64 = b64
+
+    def update_payload(self, **kwargs) -> None:
+        with self.lock:
+            self.payload.update(kwargs)
+            self.payload["paused"] = self.paused
+            self.payload["deterministic"] = self.deterministic
+
+    def snapshot_json(self) -> str:
+        with self.lock:
+            d = dict(self.payload)
+            d["frame_b64"] = self.frame_b64
+        return json.dumps(d, ensure_ascii=False)
+
+
+def start_dashboard_server(state: DashboardState, host: str = "127.0.0.1", port: int = 8765) -> ThreadingHTTPServer:
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, fmt, *args):
+            pass
+
+        def _send(self, code: int, body: bytes, ctype: str):
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):
+            if self.path in ("/", "/index.html"):
+                with open(os.path.join(STATIC_DIR, "index.html"), "rb") as f:
+                    self._send(200, f.read(), "text/html; charset=utf-8")
+            elif self.path == "/api/state":
+                self._send(200, state.snapshot_json().encode("utf-8"), "application/json; charset=utf-8")
+            elif self.path == "/events":
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Cache-Control", "no-cache")
+                self.send_header("Connection", "keep-alive")
+                self.end_headers()
+                try:
+                    while True:
+                        msg = f"data: {state.snapshot_json()}\n\n".encode("utf-8")
+                        self.wfile.write(msg)
+                        self.wfile.flush()
+                        time.sleep(0.08)
+                except Exception:
+                    pass
+            else:
+                self._send(404, b"Not Found", "text/plain")
+
+        def do_POST(self):
+            if self.path == "/api/control":
+                n = int(self.headers.get("Content-Length", "0"))
+                raw = self.rfile.read(n) if n > 0 else b"{}"
+                cmd = json.loads(raw.decode("utf-8"))
+                with state.lock:
+                    if "paused" in cmd:
+                        state.paused = bool(cmd["paused"])
+                    if "deterministic" in cmd:
+                        state.deterministic = bool(cmd["deterministic"])
+                    if "save" in cmd and cmd["save"]:
+                        state.save_requested = True
+                    if "pin_env" in cmd:
+                        state.follow_best = False
+                        state.pinned_env = int(cmd["pin_env"])
+                    if "follow_best" in cmd and cmd["follow_best"]:
+                        state.follow_best = True
+                self._send(200, b'{"ok":true}', "application/json")
+            else:
+                self._send(404, b"Not Found", "text/plain")
+
+    srv = ThreadingHTTPServer((host, port), Handler)
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    return srv

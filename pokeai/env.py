@@ -1,0 +1,201 @@
+"""Ambiente Gym-like que conversa com `pokefirered.exe --agent` via pipes binários."""
+import os
+import struct
+import subprocess
+from collections import deque
+from typing import Dict, Optional, Tuple
+import numpy as np
+
+from .policy import ACTION_KEYS, NUM_ACTIONS, encode_state_vector
+from .rewards import STAGES, RewardTracker
+
+CMD_STEP = 1
+CMD_SAVE_CKPT = 3
+CMD_LOAD_CKPT = 4
+CMD_QUIT = 9
+
+# Layout exatamente igual ao #pragma pack(push, 1) de agent_pc.c
+MON_FMT = "<HBHHI"  # 11 bytes
+MON_SIZE = struct.calcsize(MON_FMT)
+HEADER_FMT = "<IBBhhBBBBBBIB"  # frame..party_count (20 bytes)
+TAIL_FMT = "<HBHHQ"            # enemy_species..flags_bitmap (15 bytes)
+SCREEN_BYTES = 120 * 80
+OBS_STRUCT_SIZE = struct.calcsize(HEADER_FMT) + 6 * MON_SIZE + struct.calcsize(TAIL_FMT) + SCREEN_BYTES
+RGB_BYTES = 240 * 160 * 3
+
+
+def _read_exact(pipe, n: int) -> bytes:
+    buf = bytearray()
+    while len(buf) < n:
+        chunk = pipe.read(n - len(buf))
+        if not chunk:
+            raise EOFError(f"Pipe fechado após {len(buf)}/{n} bytes")
+        buf.extend(chunk)
+    return bytes(buf)
+
+
+def parse_obs(raw: bytes) -> dict:
+    off = 0
+    hs = struct.calcsize(HEADER_FMT)
+    (
+        frame, map_group, map_num, x, y, facing,
+        in_battle, dialog_active, menu_state, player_free,
+        badges, money, party_count,
+    ) = struct.unpack_from(HEADER_FMT, raw, off)
+    off += hs
+    party = []
+    for _ in range(6):
+        sp, lv, hp, mhp, exp = struct.unpack_from(MON_FMT, raw, off)
+        off += MON_SIZE
+        if sp > 0:
+            party.append({"species": sp, "level": lv, "hp": hp, "max_hp": mhp, "exp": exp})
+    ts = struct.calcsize(TAIL_FMT)
+    enemy_species, enemy_level, enemy_hp, enemy_max_hp, flags_bitmap = struct.unpack_from(TAIL_FMT, raw, off)
+    off += ts
+    screen_gray = np.frombuffer(raw, dtype=np.uint8, count=SCREEN_BYTES, offset=off).reshape(80, 120).copy()
+    return {
+        "frame": frame,
+        "map_group": map_group,
+        "map_num": map_num,
+        "x": x,
+        "y": y,
+        "facing": facing,
+        "in_battle": in_battle,
+        "dialog_active": dialog_active,
+        "menu_state": menu_state,
+        "player_free": player_free,
+        "badges": badges,
+        "money": money,
+        "party_count": party_count,
+        "party": party,
+        "enemy_species": enemy_species,
+        "enemy_level": enemy_level,
+        "enemy_hp": enemy_hp,
+        "enemy_max_hp": enemy_max_hp,
+        "flags_bitmap": flags_bitmap,
+        "screen_gray": screen_gray,
+    }
+
+
+class FireRedEnv:
+    """Wrapper persistente de um processo `pokefirered.exe --agent`."""
+
+    def __init__(
+        self,
+        exe_path: str,
+        checkpoint_path: str,
+        stage: int = 1,
+        frameskip: int = 24,
+        frame_stack: int = 3,
+        workdir: Optional[str] = None,
+    ):
+        self.exe_path = os.path.abspath(exe_path)
+        self.checkpoint_path = os.path.abspath(checkpoint_path)
+        self.stage = stage
+        self.frameskip = frameskip
+        self.frame_stack = frame_stack
+        self.max_steps = STAGES.get(stage, STAGES[1])["max_steps"]
+        self.workdir = workdir or os.path.dirname(self.exe_path)
+        self.proc: Optional[subprocess.Popen] = None
+        self.tracker = RewardTracker(stage=stage)
+        self.stack: deque = deque(maxlen=frame_stack)
+        self.step_count = 0
+        self.ep_return = 0.0
+        self.last_obs: Optional[dict] = None
+        self._start_proc()
+
+    def _start_proc(self) -> None:
+        self.close()
+        os.makedirs(self.workdir, exist_ok=True)
+        self.proc = subprocess.Popen(
+            [self.exe_path, "--agent"],
+            cwd=self.workdir,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            bufsize=0,
+        )
+        raw = _read_exact(self.proc.stdout, OBS_STRUCT_SIZE)
+        self.last_obs = parse_obs(raw)
+
+    def _ensure_alive(self) -> None:
+        if self.proc is None or self.proc.poll() is not None:
+            self._start_proc()
+
+    def load_checkpoint(self, path: str) -> dict:
+        self._ensure_alive()
+        b = os.path.abspath(path).encode("utf-8")
+        self.proc.stdin.write(struct.pack("<BH", CMD_LOAD_CKPT, len(b)) + b)
+        self.proc.stdin.flush()
+        ok = _read_exact(self.proc.stdout, 1)[0]
+        raw = _read_exact(self.proc.stdout, OBS_STRUCT_SIZE)
+        if not ok:
+            raise RuntimeError(f"Falha ao carregar checkpoint: {path}")
+        self.last_obs = parse_obs(raw)
+        return self.last_obs
+
+    def save_checkpoint(self, path: str) -> bool:
+        self._ensure_alive()
+        b = os.path.abspath(path).encode("utf-8")
+        self.proc.stdin.write(struct.pack("<BH", CMD_SAVE_CKPT, len(b)) + b)
+        self.proc.stdin.flush()
+        return _read_exact(self.proc.stdout, 1)[0] == 1
+
+    def raw_step(self, keys_mask: int, frames: int, want_rgb: bool = False) -> Tuple[dict, Optional[np.ndarray]]:
+        self._ensure_alive()
+        self.proc.stdin.write(struct.pack("<BBHB", CMD_STEP, max(1, min(255, frames)), keys_mask, 1 if want_rgb else 0))
+        self.proc.stdin.flush()
+        raw = _read_exact(self.proc.stdout, OBS_STRUCT_SIZE)
+        obs = parse_obs(raw)
+        rgb = None
+        if want_rgb:
+            rgb_raw = _read_exact(self.proc.stdout, RGB_BYTES)
+            rgb = np.frombuffer(rgb_raw, dtype=np.uint8).reshape(160, 240, 3).copy()
+        self.last_obs = obs
+        return obs, rgb
+
+    def reset(self) -> Tuple[np.ndarray, np.ndarray, dict]:
+        obs = self.load_checkpoint(self.checkpoint_path)
+        self.tracker.reset(obs)
+        self.step_count = 0
+        self.ep_return = 0.0
+        g = obs["screen_gray"].astype(np.float32) / 255.0
+        self.stack.clear()
+        for _ in range(self.frame_stack):
+            self.stack.append(g)
+        return np.stack(list(self.stack), axis=0), encode_state_vector(obs), obs
+
+    def step(self, action: int, want_rgb: bool = False):
+        keys = ACTION_KEYS[int(action) % NUM_ACTIONS]
+        obs, rgb = self.raw_step(keys, self.frameskip, want_rgb=want_rgb)
+        self.step_count += 1
+        reward, parts, goal = self.tracker.compute(obs)
+        self.ep_return += reward
+        done = goal or (self.step_count >= self.max_steps)
+        g = obs["screen_gray"].astype(np.float32) / 255.0
+        self.stack.append(g)
+        frames_arr = np.stack(list(self.stack), axis=0)
+        state_vec = encode_state_vector(obs)
+        info = {
+            "obs": obs,
+            "reward_parts": parts,
+            "goal": goal,
+            "ep_return": self.ep_return,
+            "step_count": self.step_count,
+            "rgb": rgb,
+        }
+        return frames_arr, state_vec, float(reward), bool(done), info
+
+    def close(self) -> None:
+        if self.proc is not None:
+            try:
+                if self.proc.poll() is None:
+                    self.proc.stdin.write(struct.pack("<B", CMD_QUIT))
+                    self.proc.stdin.flush()
+                    self.proc.wait(timeout=2)
+            except Exception:
+                try:
+                    self.proc.kill()
+                except Exception:
+                    pass
+            self.proc = None

@@ -1,0 +1,18 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Treino, checkpoints e artefatos grandes
+runs/
+checkpoints/
+*.pt
+*.pth
+*.pfrstate
+*.sav
+*.gba
+*.exe
+*.bmp
+*.wav
