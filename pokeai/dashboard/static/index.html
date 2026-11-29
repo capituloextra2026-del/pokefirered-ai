@@ -154,6 +154,7 @@
       <div class="row"><span>Retorno do episódio</span><strong id="st-ep" style="color:var(--ok)">0.00</strong></div>
       <div class="row"><span>Tempo Ep / Bônus</span><strong id="st-eptimer" style="color:var(--warn)">0s / 160s</strong></div>
       <div class="row"><span>Valor estimado V(s)</span><strong id="st-val" style="color:var(--cyan)">0.00</strong></div>
+      <div class="row"><span>Memória IA Atual</span><strong id="st-cur-mem" style="font-family:Consolas,monospace;font-size:11px;color:#38bdf8;max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">—</strong></div>
       <div class="row"><span>Memória Melhor IA</span><strong id="st-best-mem" style="font-family:Consolas,monospace;font-size:11px;color:#facc15;max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">—</strong></div>
     </div>
 
@@ -495,6 +496,7 @@ const WEIGHT_GROUPS = [
     ["dialog_new","Novo NPC/obj",0.5],["dialog_global","Bônus global NPC",1.0],["dialog_repeat","Item/NPC repet.",-0.10],
     ["story_pokedex","Pokédex",20.0],["story_first_pokemon","1º Pokémon",25.0],["story_boots","Tênis Corrida",10.0],["story_money","Dinheiro/₽",0.002],
     ["save_game","Salvar jogo",8.0],["save_cooldown_s","Cooldown save(s)",120.0],
+    ["mem_write_bonus","Bônus escrita mem.",0.25],["mem_write_cooldown_s","Cooldown mem.(s)",30.0],
     ["cutscene_event","Cutscene (Oak)",12.0],["cutscene_mult_step","Mult/Cutscene",0.25],["coord_event","Evento/Gatilho",8.0],["event_approach_mult","Aprox. Evento",0.40],["trainer_battle_start","Batalha Trein.",15.0]
   ]},
   { title: "Pokémon, XP & Captura", color: "var(--ok)", fields: [
@@ -864,12 +866,31 @@ const TILE_OVERLAY_RGBA = [
   "rgba(251,146,60,0.38)",   // 10: Pulo → (laranja fixo)
 ];
 
-function drawScreenOverlay(g, ranking, localGrid) {
+function drawScreenOverlay(g, ranking, localGrid, d) {
   const c = document.getElementById("screen-overlay");
   if (!c) return;
   const ctx = c.getContext("2d");
   ctx.clearRect(0, 0, 240, 160);
-  if (!g || g.in_battle) return;
+  if (!g) return;
+
+  // HUD: Barra superior com a memória atual da IA e status ao vivo
+  const memStr = (d && d.activations && d.activations.mem_text) || "";
+  const bestMemStr = (d && d.best_mem_text) || "";
+  if (memStr || bestMemStr) {
+    ctx.save();
+    ctx.fillStyle = "rgba(8, 14, 28, 0.85)";
+    ctx.fillRect(0, 0, 240, 16);
+    ctx.strokeStyle = "#263554"; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(0, 16); ctx.lineTo(240, 16); ctx.stroke();
+    ctx.fillStyle = "#38bdf8"; ctx.font = "bold 9px Consolas, monospace"; ctx.textAlign = "left"; ctx.textBaseline = "middle";
+    ctx.fillText("MEM:", 4, 8);
+    ctx.fillStyle = "#facc15";
+    const showTxt = memStr ? `"${memStr}"` : `#${d.best_env}: "${bestMemStr}"`;
+    ctx.fillText(showTxt, 30, 8);
+    ctx.restore();
+  }
+
+  if (g.in_battle) return;
   // Cor fixa por tipo de tile do jogo sobreposta à visão da tela (11x11 centrado no jogador)
   if (localGrid && localGrid.length === 121) {
     for (let dy = -5; dy <= 5; dy++) {
@@ -1113,6 +1134,8 @@ function render(d) {
   }
   const mt = document.getElementById("nn-mem-text");
   if (mt && d.activations) mt.textContent = d.activations.mem_text ? `"${d.activations.mem_text}"` : "(desligada)";
+  const cm = document.getElementById("st-cur-mem");
+  if (cm && d.activations) cm.textContent = d.activations.mem_text ? `"${d.activations.mem_text}"` : "(desligada)";
   const bm = document.getElementById("st-best-mem");
   if (bm) bm.textContent = d.best_mem_text ? `#${d.best_env ?? 0}: "${d.best_mem_text}"` : "(desligada)";
   if (d.activations && d.activations.layer_stats) {
@@ -1160,7 +1183,7 @@ function render(d) {
   const h = d.history || {};
   drawLineChart("ch-ret", [{ color: "#22c55e", data: h.mean_return || [] }], true);
   drawLineChart("ch-loss", [{ color: "#f59e0b", data: h.entropy || [] }, { color: "#f87171", data: h.pg_loss || [] }], false);
-  drawScreenOverlay(g, d.ranking || [], d.local_grid || []);
+  drawScreenOverlay(g, d.ranking || [], d.local_grid || [], d);
   drawMap(d.explored_points || [], d.entities || [], d.ranking || [], g.map_name || "");
 
   const rk = d.ranking || [];
